@@ -10,8 +10,14 @@ import {
   ThumbsUp,
   X,
 } from 'lucide-react';
-import type { AnalyzedBrewDraft, Bean, BrewLog, BrewRating } from '../types/brew';
-import { formatTimeSec } from '../services/validation';
+import type {
+  AnalyzedBrewDraft,
+  Bean,
+  BrewLog,
+  BrewRating,
+  ServingSize,
+} from '../types/brew';
+import { formatTimeSec, inferServingSize } from '../services/validation';
 import { BrewChart } from './BrewChart';
 
 interface ReviewModalProps {
@@ -35,6 +41,9 @@ export function ReviewModal({
     draft.waterTempC != null ? String(draft.waterTempC) : ''
   );
   const [doseG, setDoseG] = useState(draft.doseG != null ? String(draft.doseG) : '');
+  const [servingSizeOverride, setServingSizeOverride] = useState<ServingSize>(
+    draft.servingSize ?? null
+  );
   const [totalWaterG, setTotalWaterG] = useState(
     draft.totalWaterG != null ? String(draft.totalWaterG) : ''
   );
@@ -50,6 +59,9 @@ export function ReviewModal({
   const numWater = parseFloat(totalWaterG);
   const numTime = parseInt(totalTimeSec, 10);
   const numTemp = parseFloat(waterTempC);
+
+  const resolvedServingSize: ServingSize =
+    servingSizeOverride ?? inferServingSize(Number.isFinite(numDose) ? numDose : null);
 
   const computedRatio =
     Number.isFinite(numDose) && numDose > 0 && Number.isFinite(numWater) && numWater > 0
@@ -72,6 +84,7 @@ export function ReviewModal({
         beanId: '', // App側でupsertBeanByNameして確定
         beanName: beanName.trim() || '名称未設定の豆',
         grindSize: grindSize.trim() || '中細挽き',
+        servingSize: resolvedServingSize,
         waterTempC: Number.isFinite(numTemp) ? numTemp : null,
         doseG: Number.isFinite(numDose) ? numDose : null,
         totalWaterG: Number.isFinite(numWater) ? numWater : null,
@@ -214,7 +227,10 @@ export function ReviewModal({
               step="0.1"
               className="input mono"
               value={doseG}
-              onChange={(e) => setDoseG(e.target.value)}
+              onChange={(e) => {
+                setDoseG(e.target.value);
+                setServingSizeOverride(null);
+              }}
             />
           </div>
           <div className="field">
@@ -241,6 +257,28 @@ export function ReviewModal({
               value={totalTimeSec}
               onChange={(e) => setTotalTimeSec(e.target.value)}
             />
+          </div>
+        </div>
+
+        <div className="field">
+          <span className="field-label">
+            抽出器具サイズ（粉量から自動判定：10g付近＝1人用 ／ 20g付近＝2人用）
+          </span>
+          <div className="chip-row">
+            <button
+              type="button"
+              className={`chip ${resolvedServingSize === '1cup' ? 'active' : ''}`}
+              onClick={() => setServingSizeOverride('1cup')}
+            >
+              1人用
+            </button>
+            <button
+              type="button"
+              className={`chip ${resolvedServingSize === '2cup' ? 'active' : ''}`}
+              onClick={() => setServingSizeOverride('2cup')}
+            >
+              2人用
+            </button>
           </div>
         </div>
       </div>

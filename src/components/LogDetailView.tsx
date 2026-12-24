@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { BrewLog, BrewRating } from '../types/brew';
 import { db, deleteBrewLog, saveBrewLogWithVideo } from '../db/database';
-import { formatBytes, formatTimeSec } from '../services/validation';
+import { formatBytes, formatServingSize, formatTimeSec } from '../services/validation';
 import { BrewChart } from './BrewChart';
 
 interface LogDetailViewProps {
@@ -135,6 +135,11 @@ export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
           </span>
           <span>
             粉量：<strong className="mono" style={{ color: 'var(--text-primary)' }}>{log.doseG ?? '--'}g</strong>
+            {formatServingSize(log.servingSize, log.doseG) && (
+              <span style={{ marginLeft: 6, color: 'var(--accent-copper)', fontWeight: 600 }}>
+                （{formatServingSize(log.servingSize, log.doseG)}）
+              </span>
+            )}
           </span>
         </div>
 

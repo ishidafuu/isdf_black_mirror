@@ -9,8 +9,8 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react';
-import type { Bean, BrewLog, BrewRating } from '../types/brew';
-import { formatTimeSec } from '../services/validation';
+import type { Bean, BrewLog, BrewRating, ServingSize } from '../types/brew';
+import { formatServingSize, formatTimeSec, inferServingSize } from '../services/validation';
 
 interface LogListViewProps {
   logs: BrewLog[];
@@ -27,6 +27,7 @@ export function LogListView({
 }: LogListViewProps) {
   const [selectedBeanId, setSelectedBeanId] = useState<string>('all');
   const [ratingFilter, setRatingFilter] = useState<'all' | Exclude<BrewRating, null>>('all');
+  const [servingFilter, setServingFilter] = useState<'all' | Exclude<ServingSize, null>>('all');
   const [cleanHitOnly, setCleanHitOnly] = useState(false);
 
   const filtered = useMemo(() => {
@@ -34,9 +35,13 @@ export function LogListView({
       if (selectedBeanId !== 'all' && log.beanId !== selectedBeanId) return false;
       if (ratingFilter !== 'all' && log.rating !== ratingFilter) return false;
       if (cleanHitOnly && !log.isCleanHit) return false;
+      if (servingFilter !== 'all') {
+        const resolved = log.servingSize ?? inferServingSize(log.doseG);
+        if (resolved !== servingFilter) return false;
+      }
       return true;
     });
-  }, [logs, selectedBeanId, ratingFilter, cleanHitOnly]);
+  }, [logs, selectedBeanId, ratingFilter, servingFilter, cleanHitOnly]);
 
   const renderRatingBadge = (rating: BrewRating) => {
     if (rating === 'good') {
@@ -137,6 +142,20 @@ export function LogListView({
           >
             👎 イマイチ
           </button>
+          <button
+            type="button"
+            className={`chip ${servingFilter === '1cup' ? 'active' : ''}`}
+            onClick={() => setServingFilter(servingFilter === '1cup' ? 'all' : '1cup')}
+          >
+            1人用
+          </button>
+          <button
+            type="button"
+            className={`chip ${servingFilter === '2cup' ? 'active' : ''}`}
+            onClick={() => setServingFilter(servingFilter === '2cup' ? 'all' : '2cup')}
+          >
+            2人用
+          </button>
         </div>
       </div>
 
@@ -147,7 +166,9 @@ export function LogListView({
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {filtered.map((log) => (
+          {filtered.map((log) => {
+            const servingLabel = formatServingSize(log.servingSize, log.doseG);
+            return (
             <button
               key={log.id}
               type="button"
@@ -175,6 +196,7 @@ export function LogListView({
                       hour: '2-digit',
                       minute: '2-digit',
                     })}
+                    {servingLabel ? ` ・ ${servingLabel}` : ''}
                     {log.grindSize ? ` ・ ${log.grindSize}` : ''}
                   </div>
                 </div>
@@ -230,7 +252,8 @@ export function LogListView({
                 </div>
               )}
             </button>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

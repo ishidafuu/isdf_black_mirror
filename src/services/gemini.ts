@@ -298,6 +298,10 @@ export async function analyzeBeanBestConditions(params: {
 
   const compactLogs = logs.map((l) => ({
     date: l.brewedAt.slice(0, 10),
+    servingSize:
+      (l.servingSize ?? (l.doseG != null ? (l.doseG < 15.5 ? '1cup' : '2cup') : null)) === '2cup'
+        ? '2人用（約20g）'
+        : '1人用（約10g）',
     grindSize: l.grindSize,
     waterTempC: l.waterTempC,
     doseG: l.doseG,
@@ -315,7 +319,8 @@ export async function analyzeBeanBestConditions(params: {
 
   const prompt = `あなたはスペシャルティコーヒーの抽出データアナリストです。
 以下は「${beanName}」の過去の抽出ログ一覧（${logs.length}回分）です。
-これらのデータと感想・評価（特に isCleanHit=true や rating="good"）を比較分析し、ベストな抽出条件を日本語でわかりやすくまとめてください。
+抽出器具は「1人用（粉量10g付近）」と「2人用（粉量20g付近）」の2種類があります。
+これらのデータと感想・評価（特に isCleanHit=true や rating="good"）を比較分析し、1人用・2人用の違いも踏まえてベストな抽出条件を日本語でわかりやすくまとめてください。
 
 【抽出ログデータ】
 ${JSON.stringify(compactLogs, null, 2)}

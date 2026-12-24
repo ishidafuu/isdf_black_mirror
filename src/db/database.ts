@@ -149,6 +149,7 @@ export async function exportAllLogsCsv(): Promise<string> {
   const headers = [
     '日時',
     '豆の銘柄',
+    '器具(1人用/2人用)',
     '挽きの粗さ',
     '湯温(℃)',
     '粉量(g)',
@@ -167,11 +168,16 @@ export async function exportAllLogsCsv(): Promise<string> {
   };
   const ratingLabel = (r: BrewLog['rating']) =>
     r === 'good' ? '良い' : r === 'normal' ? '普通' : r === 'bad' ? 'イマイチ' : '';
+  const servingLabel = (l: BrewLog) => {
+    const s = l.servingSize ?? (l.doseG != null ? (l.doseG < 15.5 ? '1cup' : '2cup') : null);
+    return s === '1cup' ? '1人用' : s === '2cup' ? '2人用' : '';
+  };
 
   const rows = logs.map((l) =>
     [
       l.brewedAt,
       l.beanName,
+      servingLabel(l),
       l.grindSize,
       l.waterTempC ?? '',
       l.doseG ?? '',

@@ -1,4 +1,5 @@
 export type BrewRating = 'good' | 'normal' | 'bad' | null;
+export type ServingSize = '1cup' | '2cup' | null;
 
 export interface Bean {
   id: string;
@@ -34,6 +35,7 @@ export interface BrewLog {
   beanId: string;
   beanName: string;
   grindSize: string;
+  servingSize?: ServingSize;
   waterTempC: number | null;
   doseG: number | null;
   totalWaterG: number | null;
@@ -90,6 +92,7 @@ export interface AppSettings {
 export interface AnalyzedBrewDraft {
   beanName: string | null;
   grindSize: string | null;
+  servingSize?: ServingSize;
   waterTempC: number | null;
   doseG: number | null;
   totalWaterG: number | null;

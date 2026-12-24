@@ -1,4 +1,25 @@
-import type { AnalyzedBrewDraft, BrewPhase, TimeSeriesPoint } from '../types/brew';
+import type {
+  AnalyzedBrewDraft,
+  BrewPhase,
+  ServingSize,
+  TimeSeriesPoint,
+} from '../types/brew';
+
+export function inferServingSize(doseG: number | null | undefined): ServingSize {
+  if (doseG == null || !Number.isFinite(doseG) || doseG <= 0) return null;
+  // 10g付近 = 1人用、20g付近 = 2人用（中間の15.5gを境界とする）
+  return doseG < 15.5 ? '1cup' : '2cup';
+}
+
+export function formatServingSize(
+  servingSize: ServingSize | undefined,
+  doseG?: number | null
+): string {
+  const resolved = servingSize ?? inferServingSize(doseG);
+  if (resolved === '1cup') return '1人用';
+  if (resolved === '2cup') return '2人用';
+  return '';
+}
 
 export function formatTimeSec(sec: number | null | undefined): string {
   if (sec == null || Number.isNaN(sec) || sec < 0) return '--:--';
@@ -112,11 +133,13 @@ export function sanitizeAndValidateDraft(
 
   const beanName = raw.beanName?.trim() || fallbackBeanName || '名称未設定の豆';
   const grindSize = raw.grindSize?.trim() || fallbackGrindSize || '中細挽き';
+  const servingSize = raw.servingSize ?? inferServingSize(doseG);
 
   return {
     ...raw,
     beanName,
     grindSize,
+    servingSize,
     doseG,
     totalWaterG,
     totalTimeSec,
