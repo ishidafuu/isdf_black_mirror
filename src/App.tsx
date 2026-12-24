@@ -40,8 +40,23 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    refreshAll();
-  }, [refreshAll]);
+    let cancelled = false;
+    const init = async () => {
+      const [s, b, l] = await Promise.all([
+        getSettings(),
+        db.beans.orderBy('lastUsedAt').reverse().toArray(),
+        db.brewLogs.orderBy('brewedAt').reverse().toArray(),
+      ]);
+      if (cancelled) return;
+      setSettings(s);
+      setBeans(b);
+      setLogs(l);
+    };
+    void init();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleUpdateSettings = async (patch: Partial<Omit<AppSettings, 'id'>>) => {
     const next = await updateSettings(patch);
@@ -109,6 +124,7 @@ export function App() {
         ) : activeTab === 'logs' ? (
           selectedLog ? (
             <LogDetailView
+              key={selectedLog.id}
               log={selectedLog}
               onBack={() => setSelectedLogId(null)}
               onChanged={refreshAll}

@@ -36,52 +36,55 @@ export function AnalyticsView({
     [beans, logs]
   );
 
-  const [selectedBeanId, setSelectedBeanId] = useState<string>(
-    beansWithLogs[0]?.id ?? ''
-  );
-  const [baseLogId, setBaseLogId] = useState<string>('');
-  const [targetLogId, setTargetLogId] = useState<string>('');
+  const [selectedBeanIdRaw, setSelectedBeanId] = useState<string>('');
+  const [baseLogIdRaw, setBaseLogId] = useState<string>('');
+  const [targetLogIdRaw, setTargetLogId] = useState<string>('');
   const [metric, setMetric] = useState<'weightG' | 'flowRateGps'>('weightG');
 
   const [report, setReport] = useState<AiBeanReport | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const selectedBeanId = beansWithLogs.some((b) => b.id === selectedBeanIdRaw)
+    ? selectedBeanIdRaw
+    : (beansWithLogs[0]?.id ?? '');
+
   const beanLogs = useMemo(
     () => logs.filter((l) => l.beanId === selectedBeanId),
     [logs, selectedBeanId]
   );
 
-  // 豆が切り替わったら比較対象（デフォルト：⭐クリーンヒット vs その他）と保存済みAIレポートを読み込む
-  useEffect(() => {
-    if (!selectedBeanId && beansWithLogs.length > 0) {
-      setSelectedBeanId(beansWithLogs[0].id);
-      return;
-    }
-    if (beanLogs.length > 0) {
-      const cleanHit = beanLogs.find((l) => l.isCleanHit) ?? beanLogs[0];
-      const other = beanLogs.find((l) => l.id !== cleanHit.id) ?? cleanHit;
-      setBaseLogId(cleanHit.id);
-      setTargetLogId(other.id);
-    } else {
-      setBaseLogId('');
-      setTargetLogId('');
-    }
+  const defaultBaseLog = beanLogs.find((l) => l.isCleanHit) ?? beanLogs[0] ?? null;
+  const defaultTargetLog =
+    beanLogs.find((l) => l.id !== defaultBaseLog?.id) ?? defaultBaseLog;
 
+  const baseLogId = beanLogs.some((l) => l.id === baseLogIdRaw)
+    ? baseLogIdRaw
+    : (defaultBaseLog?.id ?? '');
+  const targetLogId = beanLogs.some((l) => l.id === targetLogIdRaw)
+    ? targetLogIdRaw
+    : (defaultTargetLog?.id ?? '');
+
+  // 選択中の豆に紐づく最新の保存済みAIレポートを読み込む
+  useEffect(() => {
+    let cancelled = false;
     const loadReport = async () => {
       if (!selectedBeanId) {
-        setReport(null);
+        if (!cancelled) setReport(null);
         return;
       }
       const list = await db.aiReports
         .where('beanId')
         .equals(selectedBeanId)
-        .reverse()
-        .sortBy('generatedAt');
-      setReport(list[0] ?? null);
+        .toArray();
+      list.sort((a, b) => b.generatedAt.localeCompare(a.generatedAt));
+      if (!cancelled) setReport(list[0] ?? null);
     };
-    loadReport();
-  }, [selectedBeanId, beanLogs, beansWithLogs]);
+    void loadReport();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedBeanId]);
 
   const baseLog = beanLogs.find((l) => l.id === baseLogId) ?? null;
   const targetLog = beanLogs.find((l) => l.id === targetLogId) ?? null;

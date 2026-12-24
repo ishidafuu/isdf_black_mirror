@@ -132,7 +132,24 @@ export function RecorderView({
     const timer = window.setInterval(() => {
       setElapsedSec((prev) => prev + 1);
     }, 1000);
-    return () => window.clearInterval(timer);
+
+    // 抽出中にスマホ画面が自動消灯して録画が止まるのを防ぐ
+    let wakeLock: WakeLockSentinel | null = null;
+    if ('wakeLock' in navigator && navigator.wakeLock) {
+      navigator.wakeLock
+        .request('screen')
+        .then((sentinel) => {
+          wakeLock = sentinel;
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      window.clearInterval(timer);
+      if (wakeLock) {
+        void wakeLock.release().catch(() => {});
+      }
+    };
   }, [isRecording]);
 
   const toggleMic = async () => {

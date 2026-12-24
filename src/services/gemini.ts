@@ -13,7 +13,8 @@ async function uploadToGeminiFilesApi(
   blob: Blob,
   displayName: string
 ): Promise<{ name: string; uri: string; mimeType: string }> {
-  const mimeType = blob.type || 'video/webm';
+  // MediaRecorderの "video/webm;codecs=vp9,opus" 等からベースMIMEタイプのみ抽出
+  const mimeType = (blob.type || 'video/webm').split(';')[0].trim() || 'video/webm';
 
   // 1. Start resumable upload session
   const startRes = await fetch(
@@ -47,7 +48,6 @@ async function uploadToGeminiFilesApi(
   const uploadRes = await fetch(uploadUrl, {
     method: 'POST',
     headers: {
-      'Content-Length': String(blob.size),
       'X-Goog-Upload-Offset': '0',
       'X-Goog-Upload-Command': 'upload, finalize',
     },

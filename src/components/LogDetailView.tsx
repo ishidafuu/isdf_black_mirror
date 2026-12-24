@@ -26,6 +26,7 @@ interface LogDetailViewProps {
 export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoSize, setVideoSize] = useState<number>(0);
+  const [videoMimeType, setVideoMimeType] = useState<string>('video/webm');
 
   const [rating, setRating] = useState<BrewRating>(log.rating);
   const [isCleanHit, setIsCleanHit] = useState<boolean>(log.isCleanHit);
@@ -45,9 +46,10 @@ export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
         url = URL.createObjectURL(rec.blob);
         setVideoUrl(url);
         setVideoSize(rec.sizeBytes);
+        setVideoMimeType(rec.mimeType || rec.blob.type || 'video/webm');
       }
     };
-    loadVideo();
+    void loadVideo();
     return () => {
       if (url) URL.revokeObjectURL(url);
     };
@@ -76,9 +78,10 @@ export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
 
   const handleDownloadVideo = () => {
     if (!videoUrl) return;
+    const ext = videoMimeType.includes('mp4') ? 'mp4' : 'webm';
     const a = document.createElement('a');
     a.href = videoUrl;
-    a.download = `clean_hit_${log.brewedAt.slice(0, 10)}_${log.id}.webm`;
+    a.download = `clean_hit_${log.brewedAt.slice(0, 10)}_${log.id}.${ext}`;
     a.click();
   };
 
