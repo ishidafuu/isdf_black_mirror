@@ -104,6 +104,37 @@ async function deleteGeminiFile(apiKey: string, fileName: string): Promise<void>
   }
 }
 
+export async function testGeminiConnection(
+  apiKey: string,
+  model: string
+): Promise<{ ok: boolean; message: string }> {
+  if (!apiKey.trim()) {
+    return { ok: false, message: 'API キーを入力してください。' };
+  }
+  try {
+    const res = await fetch(
+      `${GEMINI_BASE}/v1beta/models/${encodeURIComponent(model)}?key=${encodeURIComponent(apiKey.trim())}`
+    );
+    if (!res.ok) {
+      const errText = await res.text();
+      return {
+        ok: false,
+        message: `接続エラー (${res.status}): キーまたはモデル設定を確認してください (${errText.slice(0, 120)})`,
+      };
+    }
+    const info = await res.json();
+    return {
+      ok: true,
+      message: `接続成功！（${info.displayName || model} が利用可能です）`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `通信エラー: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
 export async function analyzeBrewVideo(params: {
   apiKey: string;
   model: string;

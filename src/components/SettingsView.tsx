@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  CheckCircle2,
   Coffee,
   Database,
   Download,
@@ -8,14 +9,19 @@ import {
   Plus,
   Save,
   Trash2,
+  Upload,
+  Wifi,
+  XCircle,
 } from 'lucide-react';
 import type { AppSettings, Bean } from '../types/brew';
 import {
   db,
   exportAllLogsCsv,
   exportAllLogsJson,
+  importAllLogsJson,
   upsertBeanByName,
 } from '../db/database';
+import { testGeminiConnection } from '../services/gemini';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -41,11 +47,18 @@ export function SettingsView({
   onRefreshAll,
   onLoadSampleData,
 }: SettingsViewProps) {
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
   const [apiKey, setApiKey] = useState(settings.geminiApiKey);
   const [model, setModel] = useState(settings.geminiModel);
   const [equipment, setEquipment] = useState(settings.defaultEquipment);
   const [lastGrind, setLastGrind] = useState(settings.lastGrindSize);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  const [testingApi, setTestingApi] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const [importStatus, setImportStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   const [newBeanName, setNewBeanName] = useState('');
   const [newBeanRoast, setNewBeanRoast] = useState('');
@@ -60,6 +73,17 @@ export function SettingsView({
     });
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 1800);
+  };
+
+  const handleTestConnection = async () => {
+    setTestingApi(true);
+    setTestResult(null);
+    try {
+      const res = await testGeminiConnection(apiKey, model);
+      setTestResult(res);
+    } finally {
+      setTestingApi(false);
+    }
   };
 
   const handleAddBean = async (e: React.FormEvent) => {
@@ -105,6 +129,27 @@ export function SettingsView({
     );
   };
 
+  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportStatus(null);
+    try {
+      const text = await file.text();
+      const result = await importAllLogsJson(text);
+      await onRefreshAll();
+      setImportStatus({
+        ok: true,
+        message: `復元しました（ログ ${result.logsCount}件・豆 ${result.beansCount}件・AIレポート ${result.reportsCount}件）`,
+      });
+    } catch (err) {
+      setImportStatus({
+        ok: false,
+        message: err instanceof Error ? err.message : 'JSONの読み込みに失敗しました。',
+      });
+    }
+  };
+
   const handleClearAll = async () => {
     if (!window.confirm('すべての抽出ログ・豆・保存動画・一時保存動画を端末内から削除しますか？')) return;
     await Promise.all([
@@ -138,7 +183,10 @@ export function SettingsView({
             type="password"
             className="input mono"
             value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
+            onChange={(e) => {
+              setApiKey(e.target.value);
+              setTestResult(null);
+            }}
             placeholder="AIza..."
             autoComplete="off"
           />
@@ -163,7 +211,10 @@ export function SettingsView({
             id="setting-model"
             className="select"
             value={model}
-            onChange={(e) => setModel(e.target.value)}
+            onChange={(e) => {
+              setModel(e.target.value);
+              setTestResult(null);
+            }}
           >
             {MODEL_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -172,6 +223,17 @@ export function SettingsView({
             ))}
           </select>
         </div>
+
+        {testResult && (
+          <div className={`alert ${testResult.ok ? 'alert-info' : 'alert-error'}`}>
+            {testResult.ok ? (
+              <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            ) : (
+              <XCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            )}
+            <div>{testResult.message}</div>
+          </div>
+        )}
 
         <div className="field">
           <label className="field-label" htmlFor="setting-grind">
@@ -198,10 +260,26 @@ export function SettingsView({
           />
         </div>
 
-        <button id="btn-save-settings" type="submit" className="btn btn-primary">
-          <Save size={16} />
-          {savedNotice ? '設定を保存しました！' : '設定を保存'}
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleTestConnection}
+            disabled={testingApi || !apiKey.trim()}
+          >
+            <Wifi size={15} />
+            {testingApi ? '確認中...' : '接続テスト'}
+          </button>
+          <button
+            id="btn-save-settings"
+            type="submit"
+            className="btn btn-primary"
+            style={{ flex: 1 }}
+          >
+            <Save size={16} />
+            {savedNotice ? '設定を保存しました！' : '設定を保存'}
+          </button>
+        </div>
       </form>
 
       {/* 豆マスタ管理 */}
@@ -273,10 +351,10 @@ export function SettingsView({
       {/* バックアップ・データ管理 */}
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="section-heading" style={{ marginBottom: 0 }}>
-          <Database size={16} /> バックアップ ＆ データ管理（現在 {logCount} 件）
+          <Database size={16} /> バックアップ ＆ 復元（現在 {logCount} 件）
         </div>
         <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-          データはすべてスマホ内（IndexedDB）に保存されています。Google Drive 等へのバックアップには以下の書き出しをご利用ください。
+          データはすべてスマホ内（IndexedDB）に保存されています。Google Drive 等へのバックアップや、機種変更時の復元にご利用ください。
         </div>
 
         <div className="form-grid-2">
@@ -287,6 +365,27 @@ export function SettingsView({
             <Download size={15} /> CSV 書き出し
           </button>
         </div>
+
+        <button
+          type="button"
+          className="btn btn-secondary btn-full"
+          onClick={() => importInputRef.current?.click()}
+        >
+          <Upload size={15} /> JSON バックアップから復元
+        </button>
+        <input
+          ref={importInputRef}
+          type="file"
+          accept="application/json,.json"
+          style={{ display: 'none' }}
+          onChange={handleImportJson}
+        />
+
+        {importStatus && (
+          <div className={`alert ${importStatus.ok ? 'alert-info' : 'alert-error'}`}>
+            <div>{importStatus.message}</div>
+          </div>
+        )}
 
         <div
           style={{

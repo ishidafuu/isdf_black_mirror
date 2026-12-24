@@ -5,6 +5,7 @@ import {
   Film,
   Meh,
   Mic,
+  PenLine,
   Save,
   Sparkles,
   Star,
@@ -12,9 +13,14 @@ import {
   ThumbsUp,
   Trash2,
 } from 'lucide-react';
-import type { BrewLog, BrewRating } from '../types/brew';
+import type { BrewLog, BrewRating, ServingSize } from '../types/brew';
 import { db, deleteBrewLog, saveBrewLogWithVideo } from '../db/database';
-import { formatBytes, formatServingSize, formatTimeSec } from '../services/validation';
+import {
+  formatBytes,
+  formatServingSize,
+  formatTimeSec,
+  inferServingSize,
+} from '../services/validation';
 import { BrewChart } from './BrewChart';
 
 interface LogDetailViewProps {
@@ -28,11 +34,34 @@ export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
   const [videoSize, setVideoSize] = useState<number>(0);
   const [videoMimeType, setVideoMimeType] = useState<string>('video/webm');
 
+  const [editingParams, setEditingParams] = useState(false);
+  const [grindSize, setGrindSize] = useState(log.grindSize);
+  const [waterTempC, setWaterTempC] = useState(
+    log.waterTempC != null ? String(log.waterTempC) : ''
+  );
+  const [doseG, setDoseG] = useState(log.doseG != null ? String(log.doseG) : '');
+  const [totalWaterG, setTotalWaterG] = useState(
+    log.totalWaterG != null ? String(log.totalWaterG) : ''
+  );
+  const [totalTimeSec, setTotalTimeSec] = useState(
+    log.totalTimeSec != null ? String(log.totalTimeSec) : ''
+  );
+  const [servingSizeOverride, setServingSizeOverride] = useState<ServingSize>(
+    log.servingSize ?? null
+  );
+
   const [rating, setRating] = useState<BrewRating>(log.rating);
   const [isCleanHit, setIsCleanHit] = useState<boolean>(log.isCleanHit);
   const [tastingNote, setTastingNote] = useState<string>(log.tastingNote);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  const numDose = parseFloat(doseG);
+  const numWater = parseFloat(totalWaterG);
+  const numTime = parseInt(totalTimeSec, 10);
+  const numTemp = parseFloat(waterTempC);
+  const resolvedServingSize: ServingSize =
+    servingSizeOverride ?? inferServingSize(Number.isFinite(numDose) ? numDose : null);
 
   useEffect(() => {
     let url: string | null = null;
@@ -55,13 +84,34 @@ export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
     };
   }, [log.videoBlobId]);
 
-  const handleSaveEvaluation = async () => {
+  const handleSaveChanges = async () => {
     setSaving(true);
     try {
       const existingVideo = log.videoBlobId ? await db.videos.get(log.videoBlobId) : null;
+      const nextDose = Number.isFinite(numDose) ? numDose : null;
+      const nextWater = Number.isFinite(numWater) ? numWater : null;
+      const nextTime = Number.isFinite(numTime) ? numTime : null;
+      const nextTemp = Number.isFinite(numTemp) ? numTemp : null;
+      const nextRatio =
+        nextDose && nextWater && nextDose > 0
+          ? Number((nextWater / nextDose).toFixed(1))
+          : log.ratio;
+      const nextAvgFlow =
+        nextWater && nextTime && nextTime > 0
+          ? Number((nextWater / nextTime).toFixed(2))
+          : log.avgFlowRateGps;
+
       await saveBrewLogWithVideo(
         {
           ...log,
+          grindSize: grindSize.trim() || '中細挽き',
+          servingSize: resolvedServingSize,
+          waterTempC: nextTemp,
+          doseG: nextDose,
+          totalWaterG: nextWater,
+          totalTimeSec: nextTime,
+          ratio: nextRatio,
+          avgFlowRateGps: nextAvgFlow,
           rating,
           isCleanHit,
           tastingNote: tastingNote.trim(),
@@ -69,6 +119,7 @@ export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
         existingVideo?.blob ?? null
       );
       await onChanged();
+      setEditingParams(false);
       setSavedNotice(true);
       window.setTimeout(() => setSavedNotice(false), 1800);
     } finally {
@@ -92,15 +143,26 @@ export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
     onBack();
   };
 
+  const servingLabel = formatServingSize(resolvedServingSize, Number.isFinite(numDose) ? numDose : log.doseG);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
           <ArrowLeft size={16} /> ログ一覧に戻る
         </button>
-        <button type="button" className="btn btn-danger btn-sm" onClick={handleDelete}>
-          <Trash2 size={14} /> 削除
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setEditingParams((v) => !v)}
+          >
+            <PenLine size={14} /> {editingParams ? '閉じる' : '条件を修正'}
+          </button>
+          <button type="button" className="btn btn-danger btn-sm" onClick={handleDelete}>
+            <Trash2 size={14} /> 削除
+          </button>
+        </div>
       </div>
 
       {/* タイトル＆条件 */}
@@ -138,9 +200,9 @@ export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
           </span>
           <span>
             粉量：<strong className="mono" style={{ color: 'var(--text-primary)' }}>{log.doseG ?? '--'}g</strong>
-            {formatServingSize(log.servingSize, log.doseG) && (
+            {servingLabel && (
               <span style={{ marginLeft: 6, color: 'var(--accent-copper)', fontWeight: 600 }}>
-                （{formatServingSize(log.servingSize, log.doseG)}）
+                （{servingLabel}）
               </span>
             )}
           </span>
@@ -166,6 +228,99 @@ export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
             </span>
           </div>
         </div>
+
+        {/* あとから条件修正パネル */}
+        {editingParams && (
+          <div
+            style={{
+              marginTop: 14,
+              paddingTop: 14,
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div className="form-grid-2">
+              <div className="field">
+                <label className="field-label">挽きの粗さ</label>
+                <input
+                  className="input"
+                  value={grindSize}
+                  onChange={(e) => setGrindSize(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label className="field-label">湯温 (℃)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  className="input mono"
+                  value={waterTempC}
+                  onChange={(e) => setWaterTempC(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="form-grid-3">
+              <div className="field">
+                <label className="field-label">粉量 (g)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  className="input mono"
+                  value={doseG}
+                  onChange={(e) => {
+                    setDoseG(e.target.value);
+                    setServingSizeOverride(null);
+                  }}
+                />
+              </div>
+              <div className="field">
+                <label className="field-label">総湯量 (g)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  className="input mono"
+                  value={totalWaterG}
+                  onChange={(e) => setTotalWaterG(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label className="field-label">総時間 (秒)</label>
+                <input
+                  type="number"
+                  className="input mono"
+                  value={totalTimeSec}
+                  onChange={(e) => setTotalTimeSec(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="chip-row">
+              <button
+                type="button"
+                className={`chip ${resolvedServingSize === '1cup' ? 'active' : ''}`}
+                onClick={() => setServingSizeOverride('1cup')}
+              >
+                1人用
+              </button>
+              <button
+                type="button"
+                className={`chip ${resolvedServingSize === '2cup' ? 'active' : ''}`}
+                onClick={() => setServingSizeOverride('2cup')}
+              >
+                2人用
+              </button>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleSaveChanges}
+              disabled={saving}
+            >
+              <Save size={15} /> {saving ? '保存中...' : '条件の変更を保存'}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ⭐クリーンヒット動画再生 */}
@@ -304,7 +459,7 @@ export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
         <button
           type="button"
           className="btn btn-primary btn-full"
-          onClick={handleSaveEvaluation}
+          onClick={handleSaveChanges}
           disabled={saving}
         >
           <Save size={16} />

@@ -36,6 +36,7 @@ export function App() {
   const [reviewDraft, setReviewDraft] = useState<AnalyzedBrewDraft | null>(null);
   const [reviewVideoBlob, setReviewVideoBlob] = useState<Blob | null>(null);
   const [reviewPendingVideoId, setReviewPendingVideoId] = useState<string | null>(null);
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
 
   const refreshAll = useCallback(async () => {
     const [s, b, l, p] = await Promise.all([
@@ -144,6 +145,7 @@ export function App() {
             beans={beans}
             pendingVideos={pendingVideos}
             onPendingChanged={refreshAll}
+            onBusyChange={setBusyLabel}
             onAnalyzed={handleAnalyzed}
             onOpenSettings={() => setActiveTab('settings')}
           />
@@ -185,6 +187,8 @@ export function App() {
       {!reviewDraft && (
         <BottomNav
           activeTab={activeTab}
+          pendingCount={pendingVideos.length}
+          busyLabel={busyLabel}
           onChange={(tab) => {
             setActiveTab(tab);
             if (tab !== 'logs') setSelectedLogId(null);

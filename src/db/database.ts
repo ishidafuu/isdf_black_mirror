@@ -198,6 +198,39 @@ export async function exportAllLogsJson(): Promise<string> {
   );
 }
 
+export async function importAllLogsJson(
+  jsonText: string
+): Promise<{ beansCount: number; logsCount: number; reportsCount: number }> {
+  const parsed = JSON.parse(jsonText) as {
+    beans?: Bean[];
+    brewLogs?: BrewLog[];
+    aiReports?: AiBeanReport[];
+    defaultEquipment?: string;
+  };
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.brewLogs)) {
+    throw new Error('有効な Black Mirror Brew Log のバックアップJSONではありません。');
+  }
+  const beans = Array.isArray(parsed.beans) ? parsed.beans : [];
+  const brewLogs = parsed.brewLogs;
+  const aiReports = Array.isArray(parsed.aiReports) ? parsed.aiReports : [];
+
+  await db.transaction('rw', [db.beans, db.brewLogs, db.aiReports], async () => {
+    if (beans.length > 0) await db.beans.bulkPut(beans);
+    if (brewLogs.length > 0) await db.brewLogs.bulkPut(brewLogs);
+    if (aiReports.length > 0) await db.aiReports.bulkPut(aiReports);
+  });
+
+  if (parsed.defaultEquipment) {
+    await updateSettings({ defaultEquipment: parsed.defaultEquipment });
+  }
+
+  return {
+    beansCount: beans.length,
+    logsCount: brewLogs.length,
+    reportsCount: aiReports.length,
+  };
+}
+
 export async function exportAllLogsCsv(): Promise<string> {
   const logs = await db.brewLogs.orderBy('brewedAt').reverse().toArray();
   const headers = [

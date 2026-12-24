@@ -33,6 +33,7 @@ interface RecorderViewProps {
   beans: Bean[];
   pendingVideos: PendingVideo[];
   onPendingChanged: () => Promise<void>;
+  onBusyChange?: (busyLabel: string | null) => void;
   onAnalyzed: (
     draft: AnalyzedBrewDraft,
     videoBlob: Blob | null,
@@ -61,6 +62,7 @@ export function RecorderView({
   beans,
   pendingVideos,
   onPendingChanged,
+  onBusyChange,
   onAnalyzed,
   onOpenSettings,
 }: RecorderViewProps) {
@@ -88,8 +90,28 @@ export function RecorderView({
 
   const pendingPreviewUrl = useMemo(
     () => (activePending?.blob ? URL.createObjectURL(activePending.blob) : null),
-    [activePending?.blob]
+    [activePending]
   );
+
+  // 録画中・解析中の誤操作ガード（親タブ移動警告＋ページ離脱警告）
+  useEffect(() => {
+    const label = isRecording ? '録画中' : analyzing ? 'Gemini解析中' : null;
+    onBusyChange?.(label);
+    if (!label) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [isRecording, analyzing, onBusyChange]);
+
+  useEffect(() => {
+    return () => {
+      onBusyChange?.(null);
+    };
+  }, [onBusyChange]);
 
   const stopStream = () => {
     if (videoRef.current) {
