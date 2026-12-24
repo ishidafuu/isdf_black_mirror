@@ -28,10 +28,16 @@ class BlackMirrorDB extends Dexie {
 
 export const db = new BlackMirrorDB();
 
+const DEPRECATED_MODELS = new Set([
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+  'gemini-2.0-flash',
+]);
+
 export const DEFAULT_SETTINGS: AppSettings = {
   id: 'default',
   geminiApiKey: '',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: 'gemini-3.5-flash-lite',
   defaultEquipment: 'HARIO V60 / ペーパーフィルター / TIMEMORE BLACK MIRROR Basic 3',
   lastBeanId: null,
   lastGrindSize: '中細挽き',
@@ -39,7 +45,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 export async function getSettings(): Promise<AppSettings> {
   const existing = await db.settings.get('default');
-  if (existing) return existing;
+  if (existing) {
+    if (!existing.geminiModel || DEPRECATED_MODELS.has(existing.geminiModel)) {
+      const migrated: AppSettings = {
+        ...existing,
+        geminiModel: DEFAULT_SETTINGS.geminiModel,
+      };
+      await db.settings.put(migrated);
+      return migrated;
+    }
+    return existing;
+  }
   await db.settings.put(DEFAULT_SETTINGS);
   return DEFAULT_SETTINGS;
 }

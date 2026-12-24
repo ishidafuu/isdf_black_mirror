@@ -27,9 +27,10 @@ interface SettingsViewProps {
 }
 
 const MODEL_OPTIONS = [
-  { value: 'gemini-2.5-flash', label: 'gemini-2.5-flash（推奨・高速・低コスト）' },
-  { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro（高精度・詳細分析向け）' },
-  { value: 'gemini-2.0-flash', label: 'gemini-2.0-flash（軽量）' },
+  { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite（推奨・高速・低コスト）' },
+  { value: 'gemini-3.8-flash', label: 'gemini-3.8-flash（高精度 Flash・バランス型）' },
+  { value: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen（Gemini 4 汎用・高品質）' },
+  { value: 'gemini-4-neon', label: 'gemini-4-neon（Gemini 4 最上位分析向け）' },
 ];
 
 export function SettingsView({

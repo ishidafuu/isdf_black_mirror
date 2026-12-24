@@ -253,7 +253,6 @@ ${beanListText}
             },
           ],
           generationConfig: {
-            temperature: 0.1,
             responseMimeType: 'application/json',
             responseSchema,
           },
@@ -373,7 +372,6 @@ ${JSON.stringify(compactLogs, null, 2)}
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: {
-          temperature: 0.3,
           responseMimeType: 'application/json',
           responseSchema,
         },
