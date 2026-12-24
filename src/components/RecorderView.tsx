@@ -63,11 +63,22 @@ export function RecorderView({
   const lastBean = beans.find((b) => b.id === settings.lastBeanId) ?? beans[0] ?? null;
 
   const stopStream = () => {
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
     setCameraReady(false);
+  };
+
+  const attachStreamToVideo = async (stream: MediaStream) => {
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+    videoEl.srcObject = stream;
+    videoEl.muted = true;
+    await videoEl.play().catch(() => {});
   };
 
   const startCamera = async (withAudio: boolean) => {
@@ -89,11 +100,8 @@ export function RecorderView({
           : false,
       });
       streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => {});
-      }
       setCameraReady(true);
+      await attachStreamToVideo(stream);
     } catch (err) {
       const msg =
         err instanceof Error
@@ -104,6 +112,12 @@ export function RecorderView({
       );
     }
   };
+
+  useEffect(() => {
+    if (cameraReady && streamRef.current) {
+      attachStreamToVideo(streamRef.current);
+    }
+  }, [cameraReady]);
 
   useEffect(() => {
     return () => {
@@ -293,15 +307,15 @@ export function RecorderView({
         {!pendingBlob ? (
           <>
             <div className="camera-stage">
-              {cameraReady ? (
-                <video
-                  ref={videoRef}
-                  className="camera-video"
-                  playsInline
-                  muted
-                  autoPlay
-                />
-              ) : (
+              <video
+                ref={videoRef}
+                className="camera-video"
+                style={{ display: cameraReady ? 'block' : 'none' }}
+                playsInline
+                muted
+                autoPlay
+              />
+              {!cameraReady && (
                 <div className="camera-placeholder">
                   <Camera size={34} color="var(--accent-copper)" />
                   <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
