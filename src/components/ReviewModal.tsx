@@ -23,6 +23,7 @@ import { BrewChart } from './BrewChart';
 interface ReviewModalProps {
   draft: AnalyzedBrewDraft;
   videoBlob: Blob | null;
+  hasPendingVideo?: boolean;
   beans: Bean[];
   onSave: (log: BrewLog, videoBlob: Blob | null) => Promise<void>;
   onCancel: () => void;
@@ -31,6 +32,7 @@ interface ReviewModalProps {
 export function ReviewModal({
   draft,
   videoBlob,
+  hasPendingVideo = false,
   beans,
   onSave,
   onCancel,
@@ -119,7 +121,18 @@ export function ReviewModal({
         }}
       >
         <h2 style={{ margin: 0, fontSize: '1.08rem' }}>解析結果の確認 ＆ 評価</h2>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => {
+            const msg = hasPendingVideo
+              ? 'この解析結果を破棄して戻りますか？\n※元の動画は「一時保存中の動画」に残るため、後から再解析できます。'
+              : '入力・解析した内容を破棄して戻りますか？';
+            if (window.confirm(msg)) {
+              onCancel();
+            }
+          }}
+        >
           <X size={16} /> 破棄
         </button>
       </div>

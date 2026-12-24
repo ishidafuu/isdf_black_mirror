@@ -4,6 +4,7 @@ import type {
   AppSettings,
   Bean,
   BrewLog,
+  PendingVideo,
   VideoRecord,
 } from '../types/brew';
 
@@ -11,6 +12,7 @@ class BlackMirrorDB extends Dexie {
   beans!: Table<Bean, string>;
   brewLogs!: Table<BrewLog, string>;
   videos!: Table<VideoRecord, string>;
+  pendingVideos!: Table<PendingVideo, string>;
   settings!: Table<AppSettings, string>;
   aiReports!: Table<AiBeanReport, string>;
 
@@ -23,10 +25,46 @@ class BlackMirrorDB extends Dexie {
       settings: 'id',
       aiReports: 'id, beanId, generatedAt',
     });
+    this.version(2).stores({
+      beans: 'id, name, lastUsedAt',
+      brewLogs: 'id, brewedAt, beanId, rating, isCleanHit',
+      videos: 'id, brewLogId, createdAt',
+      pendingVideos: 'id, createdAt',
+      settings: 'id',
+      aiReports: 'id, beanId, generatedAt',
+    });
   }
 }
 
 export const db = new BlackMirrorDB();
+
+export async function savePendingVideo(
+  blob: Blob,
+  durationSec?: number
+): Promise<PendingVideo> {
+  const rec: PendingVideo = {
+    id: `pending_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    blob,
+    mimeType: blob.type || 'video/webm',
+    sizeBytes: blob.size,
+    createdAt: new Date().toISOString(),
+    durationSec,
+    lastError: null,
+  };
+  await db.pendingVideos.put(rec);
+  return rec;
+}
+
+export async function updatePendingVideoError(
+  id: string,
+  lastError: string | null
+): Promise<void> {
+  await db.pendingVideos.update(id, { lastError });
+}
+
+export async function deletePendingVideo(id: string): Promise<void> {
+  await db.pendingVideos.delete(id);
+}
 
 const DEPRECATED_MODELS = new Set([
   'gemini-2.5-flash',

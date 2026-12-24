@@ -61,6 +61,16 @@ export interface VideoRecord {
   createdAt: string;
 }
 
+export interface PendingVideo {
+  id: string;
+  blob: Blob;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+  durationSec?: number;
+  lastError?: string | null;
+}
+
 export interface AiBeanReport {
   id: string;
   beanId: string;

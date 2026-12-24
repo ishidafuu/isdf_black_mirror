@@ -1,23 +1,43 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   Camera,
+  Clock,
+  Download,
   FileVideo,
+  Film,
   Mic,
   MicOff,
   PenLine,
-  RefreshCw,
   Settings,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
-import type { AnalyzedBrewDraft, AppSettings, Bean } from '../types/brew';
+import type {
+  AnalyzedBrewDraft,
+  AppSettings,
+  Bean,
+  PendingVideo,
+} from '../types/brew';
+import {
+  deletePendingVideo,
+  savePendingVideo,
+  updatePendingVideoError,
+} from '../db/database';
 import { analyzeBrewVideo, type AnalysisProgress } from '../services/gemini';
 import { formatBytes, formatTimeSec } from '../services/validation';
 
 interface RecorderViewProps {
   settings: AppSettings;
   beans: Bean[];
-  onAnalyzed: (draft: AnalyzedBrewDraft, videoBlob: Blob | null) => void;
+  pendingVideos: PendingVideo[];
+  onPendingChanged: () => Promise<void>;
+  onAnalyzed: (
+    draft: AnalyzedBrewDraft,
+    videoBlob: Blob | null,
+    pendingVideoId: string | null
+  ) => void;
   onOpenSettings: () => void;
 }
 
@@ -39,6 +59,8 @@ function pickSupportedMimeType(): string {
 export function RecorderView({
   settings,
   beans,
+  pendingVideos,
+  onPendingChanged,
   onAnalyzed,
   onOpenSettings,
 }: RecorderViewProps) {
@@ -47,6 +69,7 @@ export function RecorderView({
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const elapsedRef = useRef<number>(0);
 
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -54,13 +77,19 @@ export function RecorderView({
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
 
-  const [pendingBlob, setPendingBlob] = useState<Blob | null>(null);
-  const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string | null>(null);
+  const [activePendingId, setActivePendingId] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [progress, setProgress] = useState<AnalysisProgress | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const lastBean = beans.find((b) => b.id === settings.lastBeanId) ?? beans[0] ?? null;
+  const activePending =
+    activePendingId ? pendingVideos.find((v) => v.id === activePendingId) ?? null : null;
+
+  const pendingPreviewUrl = useMemo(
+    () => (activePending?.blob ? URL.createObjectURL(activePending.blob) : null),
+    [activePending?.blob]
+  );
 
   const stopStream = () => {
     if (videoRef.current) {
@@ -115,22 +144,31 @@ export function RecorderView({
 
   useEffect(() => {
     if (cameraReady && streamRef.current) {
-      attachStreamToVideo(streamRef.current);
+      void attachStreamToVideo(streamRef.current);
     }
   }, [cameraReady]);
 
   useEffect(() => {
+    if (!pendingPreviewUrl) return;
+    return () => {
+      URL.revokeObjectURL(pendingPreviewUrl);
+    };
+  }, [pendingPreviewUrl]);
+
+  useEffect(() => {
     return () => {
       stopStream();
-      if (pendingPreviewUrl) URL.revokeObjectURL(pendingPreviewUrl);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (!isRecording) return;
     const timer = window.setInterval(() => {
-      setElapsedSec((prev) => prev + 1);
+      setElapsedSec((prev) => {
+        const next = prev + 1;
+        elapsedRef.current = next;
+        return next;
+      });
     }, 1000);
 
     // 抽出中にスマホ画面が自動消灯して録画が止まるのを防ぐ
@@ -179,17 +217,18 @@ export function RecorderView({
         recorder.ondataavailable = (ev) => {
           if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
         };
-        recorder.onstop = () => {
+        recorder.onstop = async () => {
           const blob = new Blob(chunksRef.current, {
             type: recorder.mimeType || mimeType || 'video/webm',
           });
-          setPendingBlob(blob);
-          if (pendingPreviewUrl) URL.revokeObjectURL(pendingPreviewUrl);
-          setPendingPreviewUrl(URL.createObjectURL(blob));
           stopStream();
+          const saved = await savePendingVideo(blob, elapsedRef.current);
+          await onPendingChanged();
+          setActivePendingId(saved.id);
         };
         recorder.start(1000);
         recorderRef.current = recorder;
+        elapsedRef.current = 0;
         setElapsedSec(0);
         setIsRecording(true);
       } catch (err) {
@@ -203,19 +242,19 @@ export function RecorderView({
     }
   };
 
-  const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setErrorMsg(null);
     stopStream();
-    setPendingBlob(file);
-    if (pendingPreviewUrl) URL.revokeObjectURL(pendingPreviewUrl);
-    setPendingPreviewUrl(URL.createObjectURL(file));
-    e.target.value = '';
+    const saved = await savePendingVideo(file);
+    await onPendingChanged();
+    setActivePendingId(saved.id);
   };
 
   const handleRunAnalysis = async () => {
-    if (!pendingBlob) return;
+    if (!activePending) return;
     setErrorMsg(null);
     setAnalyzing(true);
     setProgress({ stage: 'uploading', message: '解析を開始しています...' });
@@ -224,20 +263,21 @@ export function RecorderView({
       const draft = await analyzeBrewVideo({
         apiKey: settings.geminiApiKey,
         model: settings.geminiModel,
-        videoBlob: pendingBlob,
+        videoBlob: activePending.blob,
         existingBeans: beans,
         lastBeanName: lastBean?.name ?? null,
         lastGrindSize: settings.lastGrindSize,
         onProgress: setProgress,
       });
-      onAnalyzed(draft, pendingBlob);
-      setPendingBlob(null);
-      if (pendingPreviewUrl) {
-        URL.revokeObjectURL(pendingPreviewUrl);
-        setPendingPreviewUrl(null);
-      }
+      await updatePendingVideoError(activePending.id, null);
+      await onPendingChanged();
+      onAnalyzed(draft, activePending.blob, activePending.id);
+      setActivePendingId(null);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(msg);
+      await updatePendingVideoError(activePending.id, msg);
+      await onPendingChanged();
     } finally {
       setAnalyzing(false);
       setProgress(null);
@@ -268,17 +308,32 @@ export function RecorderView({
         detectedTastingNote: '',
         warnings: [],
       },
-      pendingBlob
+      activePending?.blob ?? null,
+      activePending?.id ?? null
     );
   };
 
-  const handleDiscardPending = () => {
-    setPendingBlob(null);
-    if (pendingPreviewUrl) {
-      URL.revokeObjectURL(pendingPreviewUrl);
-      setPendingPreviewUrl(null);
+  const handleDeletePending = async (target: PendingVideo) => {
+    const ok = window.confirm(
+      `一時保存中の動画（${formatBytes(target.sizeBytes)}）を完全に削除しますか？\n削除すると元に戻せません。`
+    );
+    if (!ok) return;
+    await deletePendingVideo(target.id);
+    if (activePendingId === target.id) {
+      setActivePendingId(null);
+      setErrorMsg(null);
     }
-    setErrorMsg(null);
+    await onPendingChanged();
+  };
+
+  const handleDownloadPending = (target: PendingVideo) => {
+    const url = URL.createObjectURL(target.blob);
+    const ext = target.mimeType.includes('mp4') ? 'mp4' : 'webm';
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `brew_video_${target.createdAt.slice(0, 16).replace(/[:T]/g, '-')}.${ext}`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -321,7 +376,7 @@ export function RecorderView({
 
       {/* メイン撮影 / プレビューカード */}
       <div className="card">
-        {!pendingBlob ? (
+        {!activePending ? (
           <>
             <div className="camera-stage">
               <video
@@ -372,7 +427,11 @@ export function RecorderView({
                       )}
                     </div>
                     <div className="rec-pill">
-                      {micEnabled ? <Mic size={14} color="#62b386" /> : <MicOff size={14} color="#d96b6b" />}
+                      {micEnabled ? (
+                        <Mic size={14} color="#62b386" />
+                      ) : (
+                        <MicOff size={14} color="#d96b6b" />
+                      )}
                       <span>{micEnabled ? '音声ON' : 'ミュート'}</span>
                     </div>
                   </div>
@@ -444,7 +503,7 @@ export function RecorderView({
                 color: 'var(--text-muted)',
               }}
             >
-              <span>録画開始 → 声で温度・豆を宣言 → 粉投入＆抽出</span>
+              <span>録画停止すると自動で端末に一時保存されます</span>
               <button
                 id="btn-manual-entry"
                 type="button"
@@ -457,8 +516,30 @@ export function RecorderView({
             </div>
           </>
         ) : (
-          /* 録画完了・解析待ちビュー */
+          /* 録画完了・一時保存中動画のプレビュー＆解析ビュー */
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setActivePendingId(null);
+                  setErrorMsg(null);
+                }}
+                disabled={analyzing}
+              >
+                <ArrowLeft size={15} /> 一時保存したまま戻る
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() => handleDeletePending(activePending)}
+                disabled={analyzing}
+              >
+                <Trash2 size={14} /> 完全削除
+              </button>
+            </div>
+
             <div className="camera-stage" style={{ aspectRatio: '16 / 9' }}>
               {pendingPreviewUrl && (
                 <video
@@ -476,14 +557,27 @@ export function RecorderView({
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
                 fontSize: '0.84rem',
                 color: 'var(--text-secondary)',
               }}
             >
-              <span>準備完了（サイズ: <strong className="mono">{formatBytes(pendingBlob.size)}</strong>）</span>
-              <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                ⭐クリーンヒット時のみ端末保存
+              <span>
+                端末に一時保存済み（
+                <strong className="mono">{formatBytes(activePending.sizeBytes)}</strong>
+                {activePending.durationSec != null
+                  ? ` / ${formatTimeSec(activePending.durationSec)}`
+                  : ''}
+                ）
               </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => handleDownloadPending(activePending)}
+              >
+                <Download size={14} /> 端末に書き出し
+              </button>
             </div>
 
             {analyzing && progress && (
@@ -492,39 +586,33 @@ export function RecorderView({
                 <div>
                   <div style={{ fontWeight: 600 }}>{progress.message}</div>
                   <div style={{ fontSize: '0.78rem', opacity: 0.85 }}>
-                    コーヒーをカップに注いでいる間に完了します（一時動画は解析後すぐ削除されます）
+                    通信が失敗しても元の動画は端末に一時保存されたまま残ります
                   </div>
                 </div>
               </div>
             )}
 
-            {errorMsg && (
+            {(errorMsg || activePending.lastError) && (
               <div className="alert alert-error">
                 <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-                <div>{errorMsg}</div>
+                <div>
+                  <div>{errorMsg || activePending.lastError}</div>
+                  <div style={{ fontSize: '0.76rem', marginTop: 4, opacity: 0.85 }}>
+                    ※動画は消えずに一時保存されています。設定確認や通信回復後に何度でも再解析できます。
+                  </div>
+                </div>
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleDiscardPending}
-                disabled={analyzing}
-              >
-                <RefreshCw size={16} /> 撮り直す
-              </button>
-              <button
-                id="btn-analyze-video"
-                type="button"
-                className="btn btn-primary"
-                style={{ flex: 1 }}
-                onClick={handleRunAnalysis}
-                disabled={analyzing || !settings.geminiApiKey}
-              >
-                <Sparkles size={17} /> Gemini で動画・音声を解析
-              </button>
-            </div>
+            <button
+              id="btn-analyze-video"
+              type="button"
+              className="btn btn-primary btn-full"
+              onClick={handleRunAnalysis}
+              disabled={analyzing || !settings.geminiApiKey}
+            >
+              <Sparkles size={17} /> Gemini で動画・音声を解析
+            </button>
 
             <button
               type="button"
@@ -537,6 +625,107 @@ export function RecorderView({
           </div>
         )}
       </div>
+
+      {/* 一時保存中の動画（未解析キュー） */}
+      {!activePending && pendingVideos.length > 0 && (
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="section-heading" style={{ marginBottom: 0 }}>
+            <Film size={16} color="var(--accent-copper)" />
+            一時保存中の動画（未解析・{pendingVideos.length}件）
+          </div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            解析に失敗した動画や後回しにした動画はここに残ります。ログ保存完了後に自動で整理されます。
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {pendingVideos.map((pv) => (
+              <div
+                key={pv.id}
+                style={{
+                  padding: '10px 12px',
+                  background: 'var(--bg-elevated)',
+                  borderRadius: 10,
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontSize: '0.84rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Clock size={14} color="var(--text-muted)" />
+                    <strong>
+                      {new Date(pv.createdAt).toLocaleString('ja-JP', {
+                        month: 'numeric',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </strong>
+                  </div>
+                  <span className="mono" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    {pv.durationSec != null ? `${formatTimeSec(pv.durationSec)} / ` : ''}
+                    {formatBytes(pv.sizeBytes)}
+                  </span>
+                </div>
+
+                {pv.lastError && (
+                  <div
+                    style={{
+                      fontSize: '0.76rem',
+                      color: 'var(--status-bad)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    前回エラー: {pv.lastError}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ flex: 1 }}
+                    onClick={() => {
+                      stopStream();
+                      setErrorMsg(null);
+                      setActivePendingId(pv.id);
+                    }}
+                  >
+                    <Sparkles size={14} /> 開いて解析
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleDownloadPending(pv)}
+                    title="端末に保存"
+                  >
+                    <Download size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() => handleDeletePending(pv)}
+                    title="完全に削除"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

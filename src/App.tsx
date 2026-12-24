@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Coffee } from 'lucide-react';
-import type { AnalyzedBrewDraft, AppSettings, Bean, BrewLog } from './types/brew';
+import type {
+  AnalyzedBrewDraft,
+  AppSettings,
+  Bean,
+  BrewLog,
+  PendingVideo,
+} from './types/brew';
 import {
   DEFAULT_SETTINGS,
   db,
+  deletePendingVideo,
   getSettings,
   saveBrewLogWithVideo,
   seedSampleData,
@@ -23,34 +30,40 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [beans, setBeans] = useState<Bean[]>([]);
   const [logs, setLogs] = useState<BrewLog[]>([]);
+  const [pendingVideos, setPendingVideos] = useState<PendingVideo[]>([]);
   const [selectedLogId, setSelectedLogId] = useState<string | null>(null);
 
   const [reviewDraft, setReviewDraft] = useState<AnalyzedBrewDraft | null>(null);
   const [reviewVideoBlob, setReviewVideoBlob] = useState<Blob | null>(null);
+  const [reviewPendingVideoId, setReviewPendingVideoId] = useState<string | null>(null);
 
   const refreshAll = useCallback(async () => {
-    const [s, b, l] = await Promise.all([
+    const [s, b, l, p] = await Promise.all([
       getSettings(),
       db.beans.orderBy('lastUsedAt').reverse().toArray(),
       db.brewLogs.orderBy('brewedAt').reverse().toArray(),
+      db.pendingVideos.orderBy('createdAt').reverse().toArray(),
     ]);
     setSettings(s);
     setBeans(b);
     setLogs(l);
+    setPendingVideos(p);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     const init = async () => {
-      const [s, b, l] = await Promise.all([
+      const [s, b, l, p] = await Promise.all([
         getSettings(),
         db.beans.orderBy('lastUsedAt').reverse().toArray(),
         db.brewLogs.orderBy('brewedAt').reverse().toArray(),
+        db.pendingVideos.orderBy('createdAt').reverse().toArray(),
       ]);
       if (cancelled) return;
       setSettings(s);
       setBeans(b);
       setLogs(l);
+      setPendingVideos(p);
     };
     void init();
     return () => {
@@ -63,16 +76,25 @@ export function App() {
     setSettings(next);
   };
 
-  const handleAnalyzed = (draft: AnalyzedBrewDraft, videoBlob: Blob | null) => {
+  const handleAnalyzed = (
+    draft: AnalyzedBrewDraft,
+    videoBlob: Blob | null,
+    pendingVideoId: string | null
+  ) => {
     setReviewDraft(draft);
     setReviewVideoBlob(videoBlob);
+    setReviewPendingVideoId(pendingVideoId);
   };
 
   const handleSaveReviewedLog = async (log: BrewLog, videoBlob: Blob | null) => {
     const bean = await upsertBeanByName(log.beanName);
     await saveBrewLogWithVideo({ ...log, beanId: bean.id, beanName: bean.name }, videoBlob);
+    if (reviewPendingVideoId) {
+      await deletePendingVideo(reviewPendingVideoId);
+    }
     setReviewDraft(null);
     setReviewVideoBlob(null);
+    setReviewPendingVideoId(null);
     await refreshAll();
     setSelectedLogId(log.id);
     setActiveTab('logs');
@@ -107,17 +129,21 @@ export function App() {
           <ReviewModal
             draft={reviewDraft}
             videoBlob={reviewVideoBlob}
+            hasPendingVideo={Boolean(reviewPendingVideoId)}
             beans={beans}
             onSave={handleSaveReviewedLog}
             onCancel={() => {
               setReviewDraft(null);
               setReviewVideoBlob(null);
+              setReviewPendingVideoId(null);
             }}
           />
         ) : activeTab === 'record' ? (
           <RecorderView
             settings={settings}
             beans={beans}
+            pendingVideos={pendingVideos}
+            onPendingChanged={refreshAll}
             onAnalyzed={handleAnalyzed}
             onOpenSettings={() => setActiveTab('settings')}
           />

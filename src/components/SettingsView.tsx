@@ -106,10 +106,11 @@ export function SettingsView({
   };
 
   const handleClearAll = async () => {
-    if (!window.confirm('すべての抽出ログ・豆・保存動画を端末内から削除しますか？')) return;
+    if (!window.confirm('すべての抽出ログ・豆・保存動画・一時保存動画を端末内から削除しますか？')) return;
     await Promise.all([
       db.brewLogs.clear(),
       db.videos.clear(),
+      db.pendingVideos.clear(),
       db.beans.clear(),
       db.aiReports.clear(),
     ]);
