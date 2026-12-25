@@ -37,6 +37,15 @@ export function App() {
   const [reviewVideoBlob, setReviewVideoBlob] = useState<Blob | null>(null);
   const [reviewPendingVideoId, setReviewPendingVideoId] = useState<string | null>(null);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
+  const [guideEnabled, setGuideEnabled] = useState<boolean>(false);
+
+  const handleStartGuideWithId = (guideId: string) => {
+    setSelectedGuideId(guideId);
+    setGuideEnabled(true);
+    setSelectedLogId(null);
+    setActiveTab('record');
+  };
 
   const refreshAll = useCallback(async () => {
     const [s, b, l, p] = await Promise.all([
@@ -143,7 +152,12 @@ export function App() {
           <RecorderView
             settings={settings}
             beans={beans}
+            logs={logs}
             pendingVideos={pendingVideos}
+            guideEnabled={guideEnabled}
+            selectedGuideId={selectedGuideId}
+            onToggleGuideEnabled={setGuideEnabled}
+            onSelectGuideId={setSelectedGuideId}
             onPendingChanged={refreshAll}
             onBusyChange={setBusyLabel}
             onAnalyzed={handleAnalyzed}
@@ -156,6 +170,7 @@ export function App() {
               log={selectedLog}
               onBack={() => setSelectedLogId(null)}
               onChanged={refreshAll}
+              onUseAsGuide={() => handleStartGuideWithId(`log_${selectedLog.id}`)}
             />
           ) : (
             <LogListView
@@ -171,6 +186,7 @@ export function App() {
             beans={beans}
             settings={settings}
             onOpenSettings={() => setActiveTab('settings')}
+            onStartOptimalGuide={(beanKey) => handleStartGuideWithId(`optimal_${beanKey}`)}
           />
         ) : (
           <SettingsView

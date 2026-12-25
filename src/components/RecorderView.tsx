@@ -4,20 +4,27 @@ import {
   ArrowLeft,
   Camera,
   Clock,
+  Compass,
   Download,
   FileVideo,
   Film,
   Mic,
   MicOff,
   PenLine,
+  Play,
+  RotateCcw,
   Settings,
   Sparkles,
   Trash2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type {
   AnalyzedBrewDraft,
   AppSettings,
   Bean,
+  BrewLog,
+  GuideRecipe,
   PendingVideo,
 } from '../types/brew';
 import {
@@ -26,12 +33,22 @@ import {
   updatePendingVideoError,
 } from '../db/database';
 import { analyzeBrewVideo, type AnalysisProgress } from '../services/gemini';
+import {
+  buildGuideFromLog,
+  computeOptimalGuides,
+  evaluateGuideAtSec,
+} from '../services/guide';
 import { formatBytes, formatTimeSec } from '../services/validation';
 
 interface RecorderViewProps {
   settings: AppSettings;
   beans: Bean[];
+  logs: BrewLog[];
   pendingVideos: PendingVideo[];
+  guideEnabled: boolean;
+  selectedGuideId: string | null;
+  onToggleGuideEnabled: (enabled: boolean) => void;
+  onSelectGuideId: (id: string | null) => void;
   onPendingChanged: () => Promise<void>;
   onBusyChange?: (busyLabel: string | null) => void;
   onAnalyzed: (
@@ -57,10 +74,28 @@ function pickSupportedMimeType(): string {
   return '';
 }
 
+function speakJapanese(text: string): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ja-JP';
+    u.rate = 1.08;
+    window.speechSynthesis.speak(u);
+  } catch {
+    // 読み上げ非対応環境では無視
+  }
+}
+
 export function RecorderView({
   settings,
   beans,
+  logs,
   pendingVideos,
+  guideEnabled,
+  selectedGuideId,
+  onToggleGuideEnabled,
+  onSelectGuideId,
   onPendingChanged,
   onBusyChange,
   onAnalyzed,
@@ -72,12 +107,18 @@ export function RecorderView({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const elapsedRef = useRef<number>(0);
+  const lastSpokenPhaseRef = useRef<string>('');
 
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [micEnabled, setMicEnabled] = useState(true);
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
+
+  // ライブ抽出ガイド用ステート
+  const [guideRunning, setGuideRunning] = useState(false);
+  const [guideElapsedSec, setGuideElapsedSec] = useState(0);
+  const [voiceGuideOn, setVoiceGuideOn] = useState(false);
 
   const [activePendingId, setActivePendingId] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -87,6 +128,31 @@ export function RecorderView({
   const lastBean = beans.find((b) => b.id === settings.lastBeanId) ?? beans[0] ?? null;
   const activePending =
     activePendingId ? pendingVideos.find((v) => v.id === activePendingId) ?? null : null;
+
+  // ガイド候補（豆ごとの最適ドリップ ＋ 好みの過去ログ）
+  const guideRecipes: GuideRecipe[] = useMemo(() => {
+    const optimal = computeOptimalGuides(logs);
+    const sortedLogs = [...logs].sort((a, b) => {
+      if (a.isCleanHit !== b.isCleanHit) return a.isCleanHit ? -1 : 1;
+      return b.brewedAt.localeCompare(a.brewedAt);
+    });
+    const fromLogs = sortedLogs.slice(0, 20).map(buildGuideFromLog);
+    return [...optimal, ...fromLogs];
+  }, [logs]);
+
+  const activeGuide: GuideRecipe | null = useMemo(() => {
+    if (guideRecipes.length === 0) return null;
+    if (selectedGuideId) {
+      const found = guideRecipes.find((g) => g.id === selectedGuideId);
+      if (found) return found;
+    }
+    return guideRecipes[0];
+  }, [guideRecipes, selectedGuideId]);
+
+  const currentGuideStep = useMemo(() => {
+    if (!guideEnabled || !activeGuide || !guideRunning) return null;
+    return evaluateGuideAtSec(activeGuide, guideElapsedSec);
+  }, [guideEnabled, activeGuide, guideRunning, guideElapsedSec]);
 
   const pendingPreviewUrl = useMemo(
     () => (activePending?.blob ? URL.createObjectURL(activePending.blob) : null),
@@ -112,6 +178,32 @@ export function RecorderView({
       onBusyChange?.(null);
     };
   }, [onBusyChange]);
+
+  // ガイドタイマー
+  useEffect(() => {
+    if (!guideRunning) return;
+    const id = window.setInterval(() => {
+      setGuideElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [guideRunning]);
+
+  // 音声読み上げガイド（フェーズが切り替わった時のみ発話）
+  useEffect(() => {
+    if (!voiceGuideOn || !currentGuideStep) return;
+    if (lastSpokenPhaseRef.current === currentGuideStep.phaseName) return;
+    lastSpokenPhaseRef.current = currentGuideStep.phaseName;
+
+    if (currentGuideStep.isFinished) {
+      speakJapanese('目標時間に到達しました。抽出完了です。');
+    } else if (currentGuideStep.isPouring) {
+      speakJapanese(
+        `${currentGuideStep.phaseName}。${currentGuideStep.phaseEndWeightG}グラムまで、流速${currentGuideStep.recommendedFlowGps}で注いでください。`
+      );
+    } else {
+      speakJapanese(`${currentGuideStep.phaseName}。${currentGuideStep.flowAdviceLabel}。`);
+    }
+  }, [voiceGuideOn, currentGuideStep]);
 
   const stopStream = () => {
     if (videoRef.current) {
@@ -180,6 +272,9 @@ export function RecorderView({
   useEffect(() => {
     return () => {
       stopStream();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
     };
   }, []);
 
@@ -244,6 +339,9 @@ export function RecorderView({
             type: recorder.mimeType || mimeType || 'video/webm',
           });
           stopStream();
+          setGuideRunning(false);
+          setGuideElapsedSec(0);
+          lastSpokenPhaseRef.current = '';
           const saved = await savePendingVideo(blob, elapsedRef.current);
           await onPendingChanged();
           setActivePendingId(saved.id);
@@ -309,15 +407,15 @@ export function RecorderView({
   const handleManualDraft = () => {
     onAnalyzed(
       {
-        beanName: lastBean?.name ?? '',
-        grindSize: settings.lastGrindSize,
-        waterTempC: 91,
-        doseG: 15,
-        totalWaterG: 240,
-        totalTimeSec: 150,
+        beanName: activeGuide?.beanName || lastBean?.name || '',
+        grindSize: activeGuide?.grindSize || settings.lastGrindSize,
+        waterTempC: activeGuide?.waterTempC ?? 91,
+        doseG: activeGuide?.doseG ?? 15,
+        totalWaterG: activeGuide?.totalWaterG ?? 240,
+        totalTimeSec: activeGuide?.totalTimeSec ?? 150,
         ratio: 16,
         avgFlowRateGps: 1.6,
-        phases: [
+        phases: activeGuide?.phases ?? [
           { name: '蒸らし', startSec: 0, endSec: 40, targetWeightG: 35 },
           { name: '1投目', startSec: 40, endSec: 80, targetWeightG: 130 },
           { name: '2投目', startSec: 90, endSec: 120, targetWeightG: 240 },
@@ -380,21 +478,267 @@ export function RecorderView({
         </div>
       )}
 
-      {/* 前回条件の引き継ぎステータス */}
-      <div className="card" style={{ padding: '12px 14px' }}>
-        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginBottom: 4 }}>
-          声で指定しない場合の自動引き継ぎ条件
+      {/* モード切替（通常録画 ／ ガイド付き再現録画） */}
+      {!activePending && (
+        <div className="card" style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <div className="chip-row">
+              <button
+                type="button"
+                className={`chip ${!guideEnabled ? 'active' : ''}`}
+                onClick={() => {
+                  onToggleGuideEnabled(false);
+                  setGuideRunning(false);
+                }}
+              >
+                通常録画
+              </button>
+              <button
+                id="btn-mode-guide"
+                type="button"
+                className={`chip ${guideEnabled ? 'gold-active' : ''}`}
+                onClick={() => onToggleGuideEnabled(true)}
+                disabled={guideRecipes.length === 0}
+                title={
+                  guideRecipes.length === 0
+                    ? 'ログが1件以上あるとガイドモードを使えます'
+                    : 'タイミング・流速アドバイス付きで録画'
+                }
+              >
+                <Compass size={13} />
+                ガイド付き録画
+              </button>
+            </div>
+            {guideEnabled && (
+              <button
+                type="button"
+                className={`chip ${voiceGuideOn ? 'active' : ''}`}
+                onClick={() => setVoiceGuideOn((v) => !v)}
+                title="音声読み上げガイドON/OFF"
+              >
+                {voiceGuideOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                <span>{voiceGuideOn ? '声ガイドON' : '声ガイドOFF'}</span>
+              </button>
+            )}
+          </div>
+
+          {!guideEnabled ? (
+            <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+              自動引き継ぎ：豆 <strong>{lastBean?.name ?? '未登録'}</strong> ／ 挽き目{' '}
+              <strong>{settings.lastGrindSize || '中細挽き'}</strong>
+            </div>
+          ) : activeGuide ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <select
+                id="select-guide-recipe"
+                className="select"
+                value={activeGuide.id}
+                onChange={(e) => {
+                  onSelectGuideId(e.target.value);
+                  setGuideRunning(false);
+                  setGuideElapsedSec(0);
+                  lastSpokenPhaseRef.current = '';
+                }}
+                aria-label="ガイドに使うドリップを選択"
+              >
+                {guideRecipes.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.label}
+                  </option>
+                ))}
+              </select>
+
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                  fontSize: '0.8rem',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <span>
+                  目標湯温：<strong className="mono" style={{ color: 'var(--accent-copper)' }}>{activeGuide.waterTempC ?? '--'}℃</strong>
+                </span>
+                <span>
+                  挽き目：<strong>{activeGuide.grindSize || '--'}</strong>
+                </span>
+                <span>
+                  粉/湯：<strong className="mono">{activeGuide.doseG ?? '--'}g → {activeGuide.totalWaterG ?? '--'}g</strong>
+                </span>
+                <span>
+                  目標：<strong className="mono">{formatTimeSec(activeGuide.totalTimeSec)}</strong>
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              ログが1件以上溜まると、最適ドリップや好みの過去ログをガイドに指定できます。
+            </div>
+          )}
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: '0.86rem' }}>
-          <span>
-            豆：<strong>{lastBean?.name ?? '未登録（声・袋で自動登録）'}</strong>
-          </span>
-          <span style={{ color: 'var(--text-muted)' }}>|</span>
-          <span>
-            挽き目：<strong>{settings.lastGrindSize || '中細挽き'}</strong>
-          </span>
+      )}
+
+      {/* 録画しながらのリアルタイム・ガイドHUD */}
+      {!activePending && guideEnabled && activeGuide && (
+        <div
+          className="card"
+          style={{
+            borderColor: guideRunning ? 'rgba(230, 180, 80, 0.45)' : undefined,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          {!guideRunning ? (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <div className="section-heading" style={{ marginBottom: 0 }}>
+                  <Compass size={15} color="var(--accent-gold)" /> 再現ドリップ・スケジュール
+                </div>
+                <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  録画開始後、お湯を注ぐ瞬間にスタート
+                </span>
+              </div>
+              <div className="phase-list">
+                {activeGuide.phases.map((ph, idx) => {
+                  const prevW = idx === 0 ? 0 : activeGuide.phases[idx - 1].targetWeightG;
+                  const dur = Math.max(1, ph.endSec - ph.startSec);
+                  const isBloom = ph.name.includes('蒸らし');
+                  const pourDur = isBloom && dur > 15 ? Math.min(12, Math.round(dur * 0.35)) : dur;
+                  const gps = Number((Math.max(0, ph.targetWeightG - prevW) / pourDur).toFixed(1));
+                  return (
+                    <div key={`${ph.name}-${idx}`} className="phase-row" style={{ fontSize: '0.82rem' }}>
+                      <strong>{ph.name}</strong>
+                      <span className="mono" style={{ color: 'var(--text-secondary)' }}>
+                        {formatTimeSec(ph.startSec)}〜{formatTimeSec(ph.endSec)}
+                      </span>
+                      <span className="mono" style={{ color: 'var(--accent-copper)', fontWeight: 600 }}>
+                        → {ph.targetWeightG}g ({gps}g/s)
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <button
+                id="btn-start-guide-timer"
+                type="button"
+                className="btn btn-primary btn-full"
+                onClick={() => {
+                  setGuideElapsedSec(0);
+                  lastSpokenPhaseRef.current = '';
+                  setGuideRunning(true);
+                }}
+              >
+                <Play size={16} /> 注湯ガイド開始（お湯を注ぎ始めたらタップ）
+              </button>
+            </>
+          ) : (
+            currentGuideStep && (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span
+                      className={`badge ${
+                        currentGuideStep.isFinished
+                          ? 'badge-good'
+                          : currentGuideStep.isPouring
+                            ? 'badge-clean'
+                            : 'badge-normal'
+                      }`}
+                    >
+                      {currentGuideStep.phaseName}
+                    </span>
+                    <span className="mono" style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                      {formatTimeSec(guideElapsedSec)} / {formatTimeSec(activeGuide.totalTimeSec)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => {
+                      setGuideRunning(false);
+                      setGuideElapsedSec(0);
+                      lastSpokenPhaseRef.current = '';
+                    }}
+                  >
+                    <RotateCcw size={14} /> リセット
+                  </button>
+                </div>
+
+                {/* LED風リアルタイム目標＆推奨流速 */}
+                <div className="led-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                  <div className="led-cell">
+                    <span className="led-label">TARGET NOW</span>
+                    <span className="led-value accent">
+                      {currentGuideStep.targetWeightNowG}g
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        {' '}/ {currentGuideStep.phaseEndWeightG}g
+                      </span>
+                    </span>
+                  </div>
+                  <div className="led-cell">
+                    <span className="led-label">TARGET FLOW</span>
+                    <span className="led-value" style={{ color: 'var(--accent-teal)' }}>
+                      {currentGuideStep.recommendedFlowGps > 0
+                        ? `${currentGuideStep.recommendedFlowGps} g/s`
+                        : '0.0 g/s'}
+                    </span>
+                  </div>
+                  <div className="led-cell">
+                    <span className="led-label">NEXT IN</span>
+                    <span className="led-value">
+                      {currentGuideStep.isFinished
+                        ? 'DONE'
+                        : `${currentGuideStep.remainingSecInStep}秒`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 流速＆タイミングアドバイス */}
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 6,
+                    fontSize: '0.86rem',
+                  }}
+                >
+                  <strong style={{ color: currentGuideStep.isPouring ? 'var(--accent-gold)' : 'var(--text-primary)' }}>
+                    {currentGuideStep.flowAdviceLabel}
+                  </strong>
+                  {currentGuideStep.nextPhaseLabel && (
+                    <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                      次：{currentGuideStep.nextPhaseLabel}
+                    </span>
+                  )}
+                </div>
+
+                {/* 進捗バー */}
+                <div
+                  style={{
+                    height: 6,
+                    borderRadius: 999,
+                    background: 'var(--bg-elevated)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${currentGuideStep.progressPct}%`,
+                      height: '100%',
+                      background: 'var(--accent-copper)',
+                      transition: 'width 0.4s linear',
+                    }}
+                  />
+                </div>
+              </>
+            )
+          )}
         </div>
-      </div>
+      )}
 
       {/* メイン撮影 / プレビューカード */}
       <div className="card">

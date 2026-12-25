@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Compass,
   GitCompare,
   Sparkles,
   Star,
@@ -16,6 +17,7 @@ interface AnalyticsViewProps {
   beans: Bean[];
   settings: AppSettings;
   onOpenSettings: () => void;
+  onStartOptimalGuide?: (beanKey: string) => void;
 }
 
 export function AnalyticsView({
@@ -23,6 +25,7 @@ export function AnalyticsView({
   beans,
   settings,
   onOpenSettings,
+  onStartOptimalGuide,
 }: AnalyticsViewProps) {
   const beansWithLogs = useMemo(
     () =>
@@ -142,6 +145,17 @@ export function AnalyticsView({
             );
           })}
         </select>
+
+        {onStartOptimalGuide && selectedBean && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm btn-full"
+            onClick={() => onStartOptimalGuide(selectedBean.id || selectedBean.name)}
+          >
+            <Compass size={15} color="var(--accent-copper)" />
+            この豆の最適ドリップでガイド付き録画する
+          </button>
+        )}
       </div>
 
       {/* Gemini ベスト条件分析 */}

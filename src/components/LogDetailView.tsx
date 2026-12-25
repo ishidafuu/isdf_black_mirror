@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  Compass,
   Download,
   Film,
   Meh,
@@ -27,9 +28,15 @@ interface LogDetailViewProps {
   log: BrewLog;
   onBack: () => void;
   onChanged: () => Promise<void>;
+  onUseAsGuide?: () => void;
 }
 
-export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
+export function LogDetailView({
+  log,
+  onBack,
+  onChanged,
+  onUseAsGuide,
+}: LogDetailViewProps) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoSize, setVideoSize] = useState<number>(0);
   const [videoMimeType, setVideoMimeType] = useState<string>('video/webm');
@@ -228,6 +235,18 @@ export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
             </span>
           </div>
         </div>
+
+        {onUseAsGuide && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-full btn-sm"
+            style={{ marginTop: 12 }}
+            onClick={onUseAsGuide}
+          >
+            <Compass size={15} color="var(--accent-copper)" />
+            この抽出をガイドに指定して再現録画する
+          </button>
+        )}
 
         {/* あとから条件修正パネル */}
         {editingParams && (

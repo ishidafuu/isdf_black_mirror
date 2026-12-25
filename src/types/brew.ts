@@ -90,6 +90,21 @@ export interface AiBeanReport {
   };
 }
 
+export interface GuideRecipe {
+  id: string;
+  label: string;
+  beanId?: string;
+  beanName: string;
+  source: 'optimal' | 'log';
+  waterTempC: number | null;
+  grindSize: string;
+  doseG: number | null;
+  totalWaterG: number | null;
+  totalTimeSec: number;
+  phases: BrewPhase[];
+  notes?: string;
+}
+
 export interface AppSettings {
   id: 'default';
   geminiApiKey: string;
