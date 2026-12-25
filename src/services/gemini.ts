@@ -3,6 +3,19 @@ import { sanitizeAndValidateDraft } from './validation';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com';
 
+function safeParseJson<T>(rawText: string): T {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    throw new Error('Gemini からの応答データの解析（JSON変換）に失敗しました。再度お試しください。');
+  }
+}
+
 export interface AnalysisProgress {
   stage: 'uploading' | 'processing' | 'analyzing' | 'cleaning';
   message: string;
@@ -303,7 +316,7 @@ ${beanListText}
       throw new Error('Gemini から解析結果を取得できませんでした。');
     }
 
-    const parsed = JSON.parse(rawText) as AnalyzedBrewDraft;
+    const parsed = safeParseJson<AnalyzedBrewDraft>(rawText);
     return sanitizeAndValidateDraft(parsed, lastBeanName, lastGrindSize);
   } finally {
     onProgress?.({ stage: 'cleaning', message: '一時ファイルを削除中...' });
@@ -422,7 +435,12 @@ ${JSON.stringify(compactLogs, null, 2)}
     throw new Error('Gemini から分析レポートを取得できませんでした。');
   }
 
-  const parsed = JSON.parse(rawText);
+  const parsed = safeParseJson<{
+    bestConditionsSummary: string;
+    negativePatternsSummary: string;
+    nextSuggestion: string;
+    recommendedRecipe: AiBeanReport['recommendedRecipe'];
+  }>(rawText);
   return {
     id: `report_${beanId}_${Date.now()}`,
     beanId,

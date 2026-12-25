@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Area,
   CartesianGrid,
@@ -169,7 +169,7 @@ export function BrewChart({
 
       <div style={{ width: '100%', height }}>
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={points} margin={{ top: 20, right: 8, left: -14, bottom: 0 }}>
+          <ComposedChart data={points} margin={{ top: 24, right: 12, left: -12, bottom: 0 }}>
             <defs>
               <linearGradient id="weightFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor="#d98a4e" stopOpacity={0.32} />
@@ -187,6 +187,8 @@ export function BrewChart({
             <CartesianGrid stroke="rgba(245, 238, 228, 0.07)" strokeDasharray="3 3" />
             <XAxis
               dataKey="sec"
+              type="number"
+              domain={[0, 'dataMax']}
               tickFormatter={(v) => formatTimeSec(Number(v))}
               stroke="#766e66"
               fontSize={11}
@@ -473,6 +475,7 @@ export function LiveGuideChart({
   currentSec,
   isRunning,
 }: LiveGuideChartProps) {
+  const clipId = useId();
   const { points } = resolveBrewTimeSeries({
     timeSeries,
     phases,
@@ -547,7 +550,7 @@ export function LiveGuideChart({
         aria-label="ライブ抽出ガイドグラフ"
       >
         <defs>
-          <clipPath id="live-elapsed-clip">
+          <clipPath id={clipId}>
             <rect x={padL} y={0} width={Math.max(0, curX - padL)} height={h} />
           </clipPath>
         </defs>
@@ -583,6 +586,7 @@ export function LiveGuideChart({
         {/* フェーズ縦線＆ラベル */}
         {phases.map((ph, idx) => {
           const x = toX(ph.startSec);
+          const labelX = Math.min(w - padR - 26, x + 2);
           return (
             <g key={`${ph.name}-${idx}`}>
               <line
@@ -594,7 +598,7 @@ export function LiveGuideChart({
                 strokeDasharray="3 3"
               />
               <text
-                x={x + 2}
+                x={labelX}
                 y={12}
                 fill="#aba298"
                 fontSize="8.5"
@@ -627,7 +631,7 @@ export function LiveGuideChart({
 
         {/* 経過済みハイライト（ガイド進行中） */}
         {isRunning && (
-          <g clipPath="url(#live-elapsed-clip)">
+          <g clipPath={`url(#${clipId})`}>
             <path d={areaPath} fill="rgba(217, 138, 78, 0.28)" />
             <path
               d={weightPath}

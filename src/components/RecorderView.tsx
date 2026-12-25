@@ -345,6 +345,9 @@ export function RecorderView({
           setGuideRunning(false);
           setGuideElapsedSec(0);
           lastSpokenPhaseRef.current = '';
+          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+          }
           const saved = await savePendingVideo(blob, elapsedRef.current);
           await onPendingChanged();
           setActivePendingId(saved.id);
