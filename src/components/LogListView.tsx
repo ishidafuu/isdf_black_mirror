@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { Bean, BrewLog, BrewRating, ServingSize } from '../types/brew';
 import { formatServingSize, formatTimeSec, inferServingSize } from '../services/validation';
+import { MiniBrewSparkline } from './BrewChart';
 
 interface LogListViewProps {
   logs: BrewLog[];
@@ -213,29 +214,46 @@ export function LogListView({
               <div
                 style={{
                   display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: 12,
-                  fontSize: '0.84rem',
-                  color: 'var(--text-secondary)',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
                   marginBottom: log.tastingNote ? 8 : 0,
                 }}
               >
-                <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                  <Thermometer size={13} color="var(--accent-copper)" />
-                  {log.waterTempC != null ? `${log.waterTempC}℃` : '--℃'}
-                </span>
-                <span className="mono">
-                  {log.doseG ?? '--'}g → {log.totalWaterG ?? '--'}g
-                </span>
-                <span className="mono">
-                  {formatTimeSec(log.totalTimeSec)}
-                </span>
-                {log.ratio != null && <span className="mono">1:{log.ratio}</span>}
-                {log.videoBlobId && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--accent-gold)' }}>
-                    <Film size={13} /> 動画あり
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    fontSize: '0.84rem',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <Thermometer size={13} color="var(--accent-copper)" />
+                    {log.waterTempC != null ? `${log.waterTempC}℃` : '--℃'}
                   </span>
-                )}
+                  <span className="mono">
+                    {log.doseG ?? '--'}g → {log.totalWaterG ?? '--'}g
+                  </span>
+                  <span className="mono">
+                    {formatTimeSec(log.totalTimeSec)}
+                  </span>
+                  {log.ratio != null && <span className="mono">1:{log.ratio}</span>}
+                  {log.videoBlobId && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--accent-gold)' }}>
+                      <Film size={13} /> 動画あり
+                    </span>
+                  )}
+                </div>
+
+                <MiniBrewSparkline
+                  timeSeries={log.timeSeries}
+                  phases={log.phases}
+                  doseG={log.doseG}
+                  totalWaterG={log.totalWaterG}
+                  totalTimeSec={log.totalTimeSec}
+                />
               </div>
 
               {log.tastingNote && (

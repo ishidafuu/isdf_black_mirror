@@ -297,10 +297,17 @@ export function ReviewModal({
       </div>
 
       {/* グラフ＆観察・音声メモ */}
-      {draft.timeSeries.length > 0 && (
+      {(draft.timeSeries.length > 0 || draft.phases.length > 0 || Number.isFinite(numWater)) && (
         <div className="card">
-          <div className="section-heading">抽出プロファイル（湯量 ＆ 流速）</div>
-          <BrewChart timeSeries={draft.timeSeries} phases={draft.phases} height={210} />
+          <div className="section-heading">ドリップ状況グラフ（湯量・流速・比率）</div>
+          <BrewChart
+            timeSeries={draft.timeSeries}
+            phases={draft.phases}
+            doseG={Number.isFinite(numDose) ? numDose : draft.doseG}
+            totalWaterG={Number.isFinite(numWater) ? numWater : draft.totalWaterG}
+            totalTimeSec={Number.isFinite(numTime) ? numTime : draft.totalTimeSec}
+            height={210}
+          />
         </div>
       )}
 

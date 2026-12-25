@@ -9,7 +9,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { BrewLog } from '../types/brew';
-import { formatTimeSec } from '../services/validation';
+import { formatTimeSec, resolveBrewTimeSeries } from '../services/validation';
 
 interface CompareChartProps {
   baseLog: BrewLog;
@@ -18,10 +18,26 @@ interface CompareChartProps {
 }
 
 export function CompareChart({ baseLog, targetLog, metric }: CompareChartProps) {
+  const baseSeries = resolveBrewTimeSeries({
+    timeSeries: baseLog.timeSeries,
+    phases: baseLog.phases,
+    doseG: baseLog.doseG,
+    totalWaterG: baseLog.totalWaterG,
+    totalTimeSec: baseLog.totalTimeSec,
+  }).points;
+
+  const targetSeries = resolveBrewTimeSeries({
+    timeSeries: targetLog.timeSeries,
+    phases: targetLog.phases,
+    doseG: targetLog.doseG,
+    totalWaterG: targetLog.totalWaterG,
+    totalTimeSec: targetLog.totalTimeSec,
+  }).points;
+
   const allSecs = Array.from(
     new Set([
-      ...baseLog.timeSeries.map((p) => p.sec),
-      ...targetLog.timeSeries.map((p) => p.sec),
+      ...baseSeries.map((p) => p.sec),
+      ...targetSeries.map((p) => p.sec),
     ])
   ).sort((a, b) => a - b);
 
@@ -32,8 +48,8 @@ export function CompareChart({ baseLog, targetLog, metric }: CompareChartProps) 
 
   const merged = allSecs.map((sec) => ({
     sec,
-    baseVal: lookup(baseLog.timeSeries, sec),
-    targetVal: lookup(targetLog.timeSeries, sec),
+    baseVal: lookup(baseSeries, sec),
+    targetVal: lookup(targetSeries, sec),
   }));
 
   const unit = metric === 'weightG' ? 'g' : 'g/s';

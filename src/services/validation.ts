@@ -35,6 +35,110 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/**
+ * timeSeries が不足・欠損していても、phases や総湯量・総時間から
+ * グラフ描画可能な時系列データ（湯量・流速・比率）を補完生成する。
+ */
+export function resolveBrewTimeSeries(params: {
+  timeSeries?: TimeSeriesPoint[];
+  phases?: BrewPhase[];
+  doseG?: number | null;
+  totalWaterG?: number | null;
+  totalTimeSec?: number | null;
+}): { points: TimeSeriesPoint[]; isEstimated: boolean } {
+  const { timeSeries = [], phases = [], doseG, totalWaterG, totalTimeSec } = params;
+  const safeDose = doseG && doseG > 0 ? doseG : null;
+
+  if (timeSeries.length >= 2) {
+    const hasAnyFlow = timeSeries.some((p) => p.flowRateGps > 0);
+    const enriched = timeSeries.map((pt, idx) => {
+      let flow = pt.flowRateGps;
+      if (!hasAnyFlow && idx > 0) {
+        const prev = timeSeries[idx - 1];
+        const dt = pt.sec - prev.sec;
+        const dw = Math.max(0, pt.weightG - prev.weightG);
+        flow = dt > 0 ? Number((dw / dt).toFixed(1)) : 0;
+      }
+      const ratio =
+        pt.ratio > 0
+          ? pt.ratio
+          : safeDose
+            ? Number((pt.weightG / safeDose).toFixed(1))
+            : 0;
+      return { ...pt, flowRateGps: flow, ratio };
+    });
+    return { points: enriched, isEstimated: false };
+  }
+
+  // phases から時系列を合成
+  if (phases.length > 0) {
+    const sorted = [...phases].sort((a, b) => a.startSec - b.startSec);
+    const pts: TimeSeriesPoint[] = [{ sec: 0, weightG: 0, flowRateGps: 0, ratio: 0 }];
+    let prevWeight = 0;
+
+    for (const ph of sorted) {
+      if (ph.startSec > pts[pts.length - 1].sec) {
+        pts.push({
+          sec: ph.startSec,
+          weightG: prevWeight,
+          flowRateGps: 0,
+          ratio: safeDose ? Number((prevWeight / safeDose).toFixed(1)) : 0,
+        });
+      }
+      const duration = Math.max(1, ph.endSec - ph.startSec);
+      const added = Math.max(0, ph.targetWeightG - prevWeight);
+      const flow = Number((added / duration).toFixed(1));
+      const endSec = Math.max(ph.startSec + 1, ph.endSec);
+      pts.push({
+        sec: endSec,
+        weightG: ph.targetWeightG,
+        flowRateGps: flow,
+        ratio: safeDose ? Number((ph.targetWeightG / safeDose).toFixed(1)) : 0,
+      });
+      prevWeight = ph.targetWeightG;
+    }
+
+    const finalSec = totalTimeSec && totalTimeSec > pts[pts.length - 1].sec ? totalTimeSec : null;
+    const finalWater = totalWaterG && totalWaterG > prevWeight ? totalWaterG : prevWeight;
+    if (finalSec) {
+      pts.push({
+        sec: finalSec,
+        weightG: finalWater,
+        flowRateGps: 0,
+        ratio: safeDose ? Number((finalWater / safeDose).toFixed(1)) : 0,
+      });
+    }
+    return { points: pts, isEstimated: true };
+  }
+
+  // サマリーのみある場合の最小カーブ
+  if (totalWaterG && totalWaterG > 0 && totalTimeSec && totalTimeSec > 0) {
+    const avgFlow = Number((totalWaterG / totalTimeSec).toFixed(1));
+    const midSec = Math.round(totalTimeSec * 0.5);
+    const midWater = Number((totalWaterG * 0.55).toFixed(1));
+    return {
+      points: [
+        { sec: 0, weightG: 0, flowRateGps: 0, ratio: 0 },
+        {
+          sec: midSec,
+          weightG: midWater,
+          flowRateGps: avgFlow,
+          ratio: safeDose ? Number((midWater / safeDose).toFixed(1)) : 0,
+        },
+        {
+          sec: totalTimeSec,
+          weightG: totalWaterG,
+          flowRateGps: 0,
+          ratio: safeDose ? Number((totalWaterG / safeDose).toFixed(1)) : 0,
+        },
+      ],
+      isEstimated: true,
+    };
+  }
+
+  return { points: [], isEstimated: false };
+}
+
 export function sanitizeAndValidateDraft(
   raw: AnalyzedBrewDraft,
   fallbackBeanName: string | null,

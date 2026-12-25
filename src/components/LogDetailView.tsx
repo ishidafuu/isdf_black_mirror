@@ -345,8 +345,14 @@ export function LogDetailView({ log, onBack, onChanged }: LogDetailViewProps) {
 
       {/* グラフ */}
       <div className="card">
-        <div className="section-heading">抽出プロファイル（湯量 g ／ 流速 g/s）</div>
-        <BrewChart timeSeries={log.timeSeries} phases={log.phases} />
+        <div className="section-heading">ドリップ状況グラフ（湯量・流速・比率）</div>
+        <BrewChart
+          timeSeries={log.timeSeries}
+          phases={log.phases}
+          doseG={log.doseG}
+          totalWaterG={log.totalWaterG}
+          totalTimeSec={log.totalTimeSec}
+        />
       </div>
 
       {/* 注湯フェーズ */}

@@ -186,7 +186,7 @@ ${beanListText}
 4. 粉量 (doseG): タイマー開始前（00:00）にドリッパーへ粉を入れた際の安定重量(g)を映像または音声から読み取る。
 5. 抽出サマリー: スケールのLED表示から、最終的な総湯量(totalWaterG)、総抽出時間(totalTimeSec、秒数)、最終ブリューレシオ(ratio、1:16.0なら16.0)、平均流速(avgFlowRateGps)を抽出する。
 6. 注湯フェーズ (phases): 蒸らし、1投目、2投目…のように各注湯の開始秒・終了秒・到達湯量(g)を自動検出する。
-7. 時系列データ (timeSeries): 抽出開始(0秒)から終了まで、おおむね5〜10秒間隔および各投の切り替わり時点での {sec, weightG, flowRateGps, ratio} を記録する。
+7. 時系列データ (timeSeries): **必ず抽出開始(0秒)から終了まで、5〜10秒刻みで最低8〜20点以上**の {sec, weightG, flowRateGps, ratio} を記録する（グラフ描画に使うため空配列にしないこと。流速表示が読みづらい瞬間は直前ポイントからの増加量÷秒数で算出してよい）。
 8. 音声メモ (voiceNotes): 撮影者（バリスタ）のコーヒーに関する発言（条件の読み上げ、抽出中の気づき、感想など）をタイムスタンプ(秒)付きで書き起こす。テレビやBGMなど無関係な雑音は無視する。
 9. 観察メモ (aiObservation): 映像から読み取れる注ぎ方の特徴（勢い、円の描き方、粉の膨らみ、水位など）を日本語で簡潔に1〜2文でまとめる。
 10. 味・評価: 動画内で撮影者が一口飲んで感想や「クリーンヒット」「美味しい」「渋い」等を発言していれば、detectedRating ("good" | "normal" | "bad" | null)、detectedCleanHit (boolean)、detectedTastingNote (string) に反映する。発言がなければ detectedRating=null, detectedCleanHit=false, detectedTastingNote="" とする。`;
