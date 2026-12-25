@@ -54,6 +54,7 @@ export function buildGuideFromLog(log: BrewLog): GuideRecipe {
     totalWaterG: log.totalWaterG,
     totalTimeSec,
     phases,
+    timeSeries: log.timeSeries,
     notes: log.tastingNote || log.aiObservation,
   };
 }

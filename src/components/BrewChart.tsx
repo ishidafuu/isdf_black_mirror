@@ -452,3 +452,241 @@ export function MiniBrewSparkline({
     </svg>
   );
 }
+
+interface LiveGuideChartProps {
+  timeSeries?: TimeSeriesPoint[];
+  phases: BrewPhase[];
+  doseG?: number | null;
+  totalWaterG?: number | null;
+  totalTimeSec: number;
+  currentSec: number;
+  isRunning: boolean;
+}
+
+/** 録画中のライブガイド用・現在地リアルタイム追従グラフ（軽量SVG） */
+export function LiveGuideChart({
+  timeSeries,
+  phases,
+  doseG,
+  totalWaterG,
+  totalTimeSec,
+  currentSec,
+  isRunning,
+}: LiveGuideChartProps) {
+  const { points } = resolveBrewTimeSeries({
+    timeSeries,
+    phases,
+    doseG,
+    totalWaterG,
+    totalTimeSec,
+  });
+
+  if (points.length < 2) return null;
+
+  const w = 360;
+  const h = 132;
+  const padL = 32;
+  const padR = 12;
+  const padT = 18;
+  const padB = 22;
+  const innerW = w - padL - padR;
+  const innerH = h - padT - padB;
+
+  const maxSec = Math.max(1, totalTimeSec, points[points.length - 1].sec);
+  const maxWeight = Math.max(1, totalWaterG ?? 0, ...points.map((p) => p.weightG));
+  const maxFlow = Math.max(0.5, ...points.map((p) => p.flowRateGps));
+
+  const toX = (sec: number) => padL + (Math.min(maxSec, Math.max(0, sec)) / maxSec) * innerW;
+  const toWeightY = (wg: number) => padT + innerH - (wg / maxWeight) * innerH;
+  const toFlowY = (fl: number) => padT + innerH - (fl / maxFlow) * innerH;
+
+  // 現在秒における目標湯量を線形補間
+  const interpolateWeight = (sec: number): number => {
+    if (sec <= points[0].sec) return points[0].weightG;
+    if (sec >= points[points.length - 1].sec) return points[points.length - 1].weightG;
+    for (let i = 1; i < points.length; i++) {
+      const p0 = points[i - 1];
+      const p1 = points[i];
+      if (sec <= p1.sec) {
+        const dt = Math.max(1, p1.sec - p0.sec);
+        const t = (sec - p0.sec) / dt;
+        return p0.weightG + (p1.weightG - p0.weightG) * t;
+      }
+    }
+    return points[points.length - 1].weightG;
+  };
+
+  const weightPath = points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${toX(p.sec).toFixed(1)},${toWeightY(p.weightG).toFixed(1)}`)
+    .join(' ');
+  const areaPath = `${weightPath} L${toX(points[points.length - 1].sec).toFixed(1)},${(padT + innerH).toFixed(1)} L${toX(points[0].sec).toFixed(1)},${(padT + innerH).toFixed(1)} Z`;
+
+  const hasFlow = points.some((p) => p.flowRateGps > 0);
+  const flowPath = hasFlow
+    ? points
+        .map((p, i) => `${i === 0 ? 'M' : 'L'}${toX(p.sec).toFixed(1)},${toFlowY(p.flowRateGps).toFixed(1)}`)
+        .join(' ')
+    : '';
+
+  const curX = toX(currentSec);
+  const curWeight = interpolateWeight(currentSec);
+  const curY = toWeightY(curWeight);
+
+  return (
+    <div style={{ width: '100%' }}>
+      <svg
+        viewBox={`0 0 ${w} ${h}`}
+        style={{
+          width: '100%',
+          height: 'auto',
+          display: 'block',
+          background: '#0b0a09',
+          borderRadius: 10,
+          border: '1px solid var(--border-subtle)',
+        }}
+        aria-label="ライブ抽出ガイドグラフ"
+      >
+        <defs>
+          <clipPath id="live-elapsed-clip">
+            <rect x={padL} y={0} width={Math.max(0, curX - padL)} height={h} />
+          </clipPath>
+        </defs>
+
+        {/* 横ガイド線（0%, 50%, 100%） */}
+        {[0, 0.5, 1].map((frac) => {
+          const y = padT + innerH * (1 - frac);
+          const labelVal = Math.round(maxWeight * frac);
+          return (
+            <g key={frac}>
+              <line
+                x1={padL}
+                y1={y}
+                x2={w - padR}
+                y2={y}
+                stroke="rgba(245, 238, 228, 0.08)"
+                strokeDasharray="3 3"
+              />
+              <text
+                x={padL - 4}
+                y={y + 3}
+                textAnchor="end"
+                fill="#766e66"
+                fontSize="8.5"
+                fontFamily="var(--font-mono)"
+              >
+                {labelVal}g
+              </text>
+            </g>
+          );
+        })}
+
+        {/* フェーズ縦線＆ラベル */}
+        {phases.map((ph, idx) => {
+          const x = toX(ph.startSec);
+          return (
+            <g key={`${ph.name}-${idx}`}>
+              <line
+                x1={x}
+                y1={padT}
+                x2={x}
+                y2={padT + innerH}
+                stroke="rgba(245, 238, 228, 0.2)"
+                strokeDasharray="3 3"
+              />
+              <text
+                x={x + 2}
+                y={12}
+                fill="#aba298"
+                fontSize="8.5"
+              >
+                {ph.name}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* 全体の理想カーブ（ベース） */}
+        <path d={areaPath} fill="rgba(217, 138, 78, 0.1)" />
+        {flowPath && (
+          <path
+            d={flowPath}
+            fill="none"
+            stroke="rgba(88, 166, 158, 0.55)"
+            strokeWidth="1.3"
+            strokeDasharray="3 2"
+          />
+        )}
+        <path
+          d={weightPath}
+          fill="none"
+          stroke="rgba(217, 138, 78, 0.5)"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* 経過済みハイライト（ガイド進行中） */}
+        {isRunning && (
+          <g clipPath="url(#live-elapsed-clip)">
+            <path d={areaPath} fill="rgba(217, 138, 78, 0.28)" />
+            <path
+              d={weightPath}
+              fill="none"
+              stroke="#e6b450"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        )}
+
+        {/* 現在位置の縦ライン＆ドット */}
+        {isRunning && (
+          <g>
+            <line
+              x1={curX}
+              y1={padT}
+              x2={curX}
+              y2={padT + innerH}
+              stroke="#e6b450"
+              strokeWidth="1.5"
+            />
+            <circle cx={curX} cy={curY} r="4.5" fill="#e6b450" stroke="#100f0e" strokeWidth="1.5" />
+          </g>
+        )}
+
+        {/* X軸タイムラベル */}
+        {[0, 0.5, 1].map((frac) => {
+          const sec = Math.round(maxSec * frac);
+          const x = toX(sec);
+          return (
+            <text
+              key={frac}
+              x={x}
+              y={h - 6}
+              textAnchor={frac === 0 ? 'start' : frac === 1 ? 'end' : 'middle'}
+              fill="#766e66"
+              fontSize="8.5"
+              fontFamily="var(--font-mono)"
+            >
+              {formatTimeSec(sec)}
+            </text>
+          );
+        })}
+      </svg>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          fontSize: '0.7rem',
+          color: 'var(--text-muted)',
+          marginTop: 4,
+          padding: '0 2px',
+        }}
+      >
+        <span>オレンジ：目標湯量カーブ ／ 点線：推奨流速</span>
+        {isRunning && <span style={{ color: 'var(--accent-gold)' }}>● 現在地</span>}
+      </div>
+    </div>
+  );
+}

@@ -102,6 +102,7 @@ export interface GuideRecipe {
   totalWaterG: number | null;
   totalTimeSec: number;
   phases: BrewPhase[];
+  timeSeries?: TimeSeriesPoint[];
   notes?: string;
 }
 

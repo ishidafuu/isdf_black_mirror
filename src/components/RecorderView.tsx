@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   AlertCircle,
   ArrowLeft,
   Camera,
@@ -39,6 +40,7 @@ import {
   evaluateGuideAtSec,
 } from '../services/guide';
 import { formatBytes, formatTimeSec } from '../services/validation';
+import { LiveGuideChart } from './BrewChart';
 
 interface RecorderViewProps {
   settings: AppSettings;
@@ -119,6 +121,7 @@ export function RecorderView({
   const [guideRunning, setGuideRunning] = useState(false);
   const [guideElapsedSec, setGuideElapsedSec] = useState(0);
   const [voiceGuideOn, setVoiceGuideOn] = useState(false);
+  const [showGuideGraph, setShowGuideGraph] = useState(true);
 
   const [activePendingId, setActivePendingId] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -510,15 +513,27 @@ export function RecorderView({
               </button>
             </div>
             {guideEnabled && (
-              <button
-                type="button"
-                className={`chip ${voiceGuideOn ? 'active' : ''}`}
-                onClick={() => setVoiceGuideOn((v) => !v)}
-                title="音声読み上げガイドON/OFF"
-              >
-                {voiceGuideOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
-                <span>{voiceGuideOn ? '声ガイドON' : '声ガイドOFF'}</span>
-              </button>
+              <div className="chip-row" style={{ gap: 6 }}>
+                <button
+                  id="btn-toggle-guide-graph"
+                  type="button"
+                  className={`chip ${showGuideGraph ? 'active' : ''}`}
+                  onClick={() => setShowGuideGraph((v) => !v)}
+                  title="ガイドグラフ表示ON/OFF"
+                >
+                  <Activity size={13} />
+                  <span>{showGuideGraph ? 'グラフON' : 'グラフOFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`chip ${voiceGuideOn ? 'active' : ''}`}
+                  onClick={() => setVoiceGuideOn((v) => !v)}
+                  title="音声読み上げガイドON/OFF"
+                >
+                  {voiceGuideOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                  <span>{voiceGuideOn ? '声ON' : '声OFF'}</span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -600,6 +615,19 @@ export function RecorderView({
                   録画開始後、お湯を注ぐ瞬間にスタート
                 </span>
               </div>
+
+              {showGuideGraph && (
+                <LiveGuideChart
+                  timeSeries={activeGuide.timeSeries}
+                  phases={activeGuide.phases}
+                  doseG={activeGuide.doseG}
+                  totalWaterG={activeGuide.totalWaterG}
+                  totalTimeSec={activeGuide.totalTimeSec}
+                  currentSec={0}
+                  isRunning={false}
+                />
+              )}
+
               <div className="phase-list">
                 {activeGuide.phases.map((ph, idx) => {
                   const prevW = idx === 0 ? 0 : activeGuide.phases[idx - 1].targetWeightG;
@@ -665,6 +693,18 @@ export function RecorderView({
                     <RotateCcw size={14} /> リセット
                   </button>
                 </div>
+
+                {showGuideGraph && (
+                  <LiveGuideChart
+                    timeSeries={activeGuide.timeSeries}
+                    phases={activeGuide.phases}
+                    doseG={activeGuide.doseG}
+                    totalWaterG={activeGuide.totalWaterG}
+                    totalTimeSec={activeGuide.totalTimeSec}
+                    currentSec={guideElapsedSec}
+                    isRunning={true}
+                  />
+                )}
 
                 {/* LED風リアルタイム目標＆推奨流速 */}
                 <div className="led-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
