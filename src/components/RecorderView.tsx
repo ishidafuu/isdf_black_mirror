@@ -848,6 +848,13 @@ export function RecorderView({
                     </div>
                   </div>
 
+                  {!isRecording && (
+                    <div id="camera-standby-message" className="standby-prompt">
+                      <span className="standby-prompt-dot" aria-hidden="true" />
+                      <span>録画ボタンを押してください</span>
+                    </div>
+                  )}
+
                   <div className="scale-guide-box">
                     <span className="scale-guide-label">
                       ここに BLACK MIRROR の LED 表示を合わせる

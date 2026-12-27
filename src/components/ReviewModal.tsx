@@ -142,10 +142,11 @@ export function ReviewModal({
   ]);
 
   // 今回の仮 BrewLog（CompareChart 重ね合わせ用）
+  const [previewTimestamp] = useState(() => new Date().toISOString());
   const currentPreviewLog: BrewLog = useMemo(
     () => ({
       id: 'current_draft',
-      brewedAt: new Date().toISOString(),
+      brewedAt: previewTimestamp,
       beanId: '',
       beanName: beanName.trim() || '今回',
       grindSize: grindSize.trim() || '中細挽き',
@@ -166,6 +167,7 @@ export function ReviewModal({
       videoBlobId: null,
     }),
     [
+      previewTimestamp,
       beanName,
       grindSize,
       resolvedServingSize,
