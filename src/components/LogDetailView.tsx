@@ -394,8 +394,8 @@ export function LogDetailView({
         </div>
       )}
 
-      {/* AI観察＆音声メモ */}
-      {(log.aiObservation || log.voiceNotes.length > 0) && (
+      {/* AI観察＆前回比較＆音声メモ */}
+      {(log.aiObservation || log.comparisonNote || log.voiceNotes.length > 0) && (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {log.aiObservation && (
             <div>
@@ -403,6 +403,16 @@ export function LogDetailView({
                 <Sparkles size={15} color="var(--accent-copper)" /> AI 観察メモ
               </div>
               <div style={{ fontSize: '0.88rem' }}>{log.aiObservation}</div>
+            </div>
+          )}
+          {log.comparisonNote && (
+            <div>
+              <div className="section-heading">
+                <Sparkles size={15} color="var(--accent-gold)" /> 前回との比較メモ
+              </div>
+              <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                {log.comparisonNote}
+              </div>
             </div>
           )}
           {log.voiceNotes.length > 0 && (

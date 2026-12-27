@@ -141,6 +141,7 @@ export function App() {
             videoBlob={reviewVideoBlob}
             hasPendingVideo={Boolean(reviewPendingVideoId)}
             beans={beans}
+            previousLogs={logs}
             onSave={handleSaveReviewedLog}
             onCancel={() => {
               setReviewDraft(null);

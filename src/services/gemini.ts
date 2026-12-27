@@ -155,9 +155,19 @@ export async function analyzeBrewVideo(params: {
   existingBeans: Bean[];
   lastBeanName: string | null;
   lastGrindSize: string;
+  previousLog?: BrewLog | null;
   onProgress?: (p: AnalysisProgress) => void;
 }): Promise<AnalyzedBrewDraft> {
-  const { apiKey, model, videoBlob, existingBeans, lastBeanName, lastGrindSize, onProgress } = params;
+  const {
+    apiKey,
+    model,
+    videoBlob,
+    existingBeans,
+    lastBeanName,
+    lastGrindSize,
+    previousLog,
+    onProgress,
+  } = params;
 
   if (!apiKey.trim()) {
     throw new Error('Gemini API キーが設定されていません。設定画面から入力してください。');
@@ -174,12 +184,31 @@ export async function analyzeBrewVideo(params: {
     onProgress?.({ stage: 'processing', message: '動画と音声を準備中...' });
     await waitForFileActive(apiKey, uploaded.name);
 
-    onProgress?.({ stage: 'analyzing', message: 'スケール数値・湯温・音声を解析中...' });
+    onProgress?.({ stage: 'analyzing', message: 'スケール数値・湯温・音声・前回差分を解析中...' });
 
     const beanListText =
       existingBeans.length > 0
         ? existingBeans.map((b) => `- ${b.name}${b.roastLevel ? ` (${b.roastLevel})` : ''}`).join('\n')
         : '(まだ登録なし)';
+
+    const previousLogText = previousLog
+      ? JSON.stringify({
+          date: previousLog.brewedAt.slice(0, 10),
+          beanName: previousLog.beanName,
+          grindSize: previousLog.grindSize,
+          waterTempC: previousLog.waterTempC,
+          doseG: previousLog.doseG,
+          totalWaterG: previousLog.totalWaterG,
+          totalTimeSec: previousLog.totalTimeSec,
+          ratio: previousLog.ratio,
+          avgFlowRateGps: previousLog.avgFlowRateGps,
+          phases: previousLog.phases,
+          rating: previousLog.rating,
+          isCleanHit: previousLog.isCleanHit,
+          tastingNote: previousLog.tastingNote,
+          aiObservation: previousLog.aiObservation,
+        })
+      : 'なし（初回）';
 
     const prompt = `あなたはスペシャルティコーヒーの抽出記録アシスタントです。
 この動画（映像と音声）は、TIMEMORE BLACK MIRROR Basic 3 コーヒースケールを使ったハンドドリップ抽出の様子です。
@@ -192,6 +221,9 @@ ${beanListText}
 - 前回の豆: ${lastBeanName ?? 'なし'}
 - 前回の挽きの粗さ: ${lastGrindSize || '中細挽き'}
 
+【直近の前回ログ（比較用）】
+${previousLogText}
+
 【読み取りルール】
 1. 豆の銘柄 (beanName): 撮影者の音声または豆の袋のラベルから読み取る。登録済みの豆リストに近い銘柄があれば表記を統一して一致させる。動画内に言及も映り込みもなければ null を返す。
 2. 挽きの粗さ (grindSize): 音声で「20クリック」「中細挽き」「少し細かめ」などの言及があれば記録する。言及がなければ null を返す。
@@ -203,7 +235,8 @@ ${beanListText}
 7. 時系列データ (timeSeries): **必ず抽出開始(0秒)から終了まで、5〜10秒刻みで最低8〜20点以上**の {sec, weightG, flowRateGps, ratio} を記録する（グラフ描画に使うため空配列にしないこと。流速表示が読みづらい瞬間は直前ポイントからの増加量÷秒数で算出してよい）。
 8. 音声メモ (voiceNotes): 撮影者（バリスタ）のコーヒーに関する肉声発言（条件の読み上げ、抽出中の気づき、感想など）をタイムスタンプ(秒)付きで書き起こす。テレビやBGM、およびアプリの自動読み上げガイド（合成音声）は無視して除外する。
 9. 観察メモ (aiObservation): 映像から読み取れる注ぎ方の特徴（勢い、円の描き方、粉の膨らみ、水位など）を日本語で簡潔に1〜2文でまとめる。
-10. 味・評価: 動画内で撮影者が一口飲んで感想や「クリーンヒット」「美味しい」「渋い」等を発言していれば、detectedRating ("good" | "normal" | "bad" | null)、detectedCleanHit (boolean)、detectedTastingNote (string) に反映する。発言がなければ detectedRating=null, detectedCleanHit=false, detectedTastingNote="" とする。`;
+10. 前回との比較コメント (comparisonNote): 直近の前回ログがある場合、今回と前回で変わった要素（湯温・蒸らし・流速・総時間・注ぎ方の勢いなど）と、それが味（甘み・酸味・苦味・コク・後味）にどう影響しそうかを、飲み比べの参考になるよう日本語で2〜3文で具体的にまとめる。前回ログがない場合は空文字 "" を返す。
+11. 味・評価: 動画内で撮影者が一口飲んで感想や「クリーンヒット」「美味しい」「渋い」等を発言していれば、detectedRating ("good" | "normal" | "bad" | null)、detectedCleanHit (boolean)、detectedTastingNote (string) に反映する。発言がなければ detectedRating=null, detectedCleanHit=false, detectedTastingNote="" とする。`;
 
     const responseSchema = {
       type: 'OBJECT',
@@ -254,6 +287,7 @@ ${beanListText}
           },
         },
         aiObservation: { type: 'STRING' },
+        comparisonNote: { type: 'STRING' },
         detectedRating: {
           type: 'STRING',
           enum: ['good', 'normal', 'bad'],
@@ -271,6 +305,7 @@ ${beanListText}
         'timeSeries',
         'voiceNotes',
         'aiObservation',
+        'comparisonNote',
         'detectedCleanHit',
         'detectedTastingNote',
         'warnings',

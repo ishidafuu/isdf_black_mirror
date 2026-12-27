@@ -34,6 +34,7 @@ import {
   updatePendingVideoError,
 } from '../db/database';
 import { analyzeBrewVideo, type AnalysisProgress } from '../services/gemini';
+import { findBestPreviousLog } from '../services/comparison';
 import {
   buildGuideFromLog,
   computeOptimalGuides,
@@ -386,6 +387,7 @@ export function RecorderView({
     setProgress({ stage: 'uploading', message: '解析を開始しています...' });
 
     try {
+      const prevMatch = findBestPreviousLog(logs, activeGuide?.beanName || lastBean?.name);
       const draft = await analyzeBrewVideo({
         apiKey: settings.geminiApiKey,
         model: settings.geminiModel,
@@ -393,6 +395,7 @@ export function RecorderView({
         existingBeans: beans,
         lastBeanName: lastBean?.name ?? null,
         lastGrindSize: settings.lastGrindSize,
+        previousLog: prevMatch?.log ?? null,
         onProgress: setProgress,
       });
       await updatePendingVideoError(activePending.id, null);

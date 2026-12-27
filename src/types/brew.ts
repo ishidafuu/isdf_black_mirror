@@ -46,6 +46,7 @@ export interface BrewLog {
   timeSeries: TimeSeriesPoint[];
   voiceNotes: VoiceNote[];
   aiObservation: string;
+  comparisonNote?: string;
   rating: BrewRating;
   isCleanHit: boolean;
   tastingNote: string;
@@ -129,6 +130,7 @@ export interface AnalyzedBrewDraft {
   timeSeries: TimeSeriesPoint[];
   voiceNotes: VoiceNote[];
   aiObservation: string;
+  comparisonNote?: string;
   detectedRating: BrewRating;
   detectedCleanHit: boolean;
   detectedTastingNote: string;
