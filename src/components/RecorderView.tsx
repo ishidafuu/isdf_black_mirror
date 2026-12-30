@@ -35,6 +35,7 @@ import {
 } from '../db/database';
 import { analyzeBrewVideo, type AnalysisProgress } from '../services/gemini';
 import { findBestPreviousLog } from '../services/comparison';
+import { robotAnalyzingVoice } from '../services/robotVoice';
 import {
   buildGuideFromLog,
   computeOptimalGuides,
@@ -126,6 +127,7 @@ export function RecorderView({
 
   const [activePendingId, setActivePendingId] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [robotMuted, setRobotMuted] = useState(false);
   const [progress, setProgress] = useState<AnalysisProgress | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -276,6 +278,7 @@ export function RecorderView({
   useEffect(() => {
     return () => {
       stopStream();
+      robotAnalyzingVoice.stop();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
@@ -385,9 +388,14 @@ export function RecorderView({
     setErrorMsg(null);
     setAnalyzing(true);
     setProgress({ stage: 'uploading', message: '解析を開始しています...' });
+    if (!robotMuted) {
+      robotAnalyzingVoice.start();
+    }
 
     try {
-      const prevMatch = findBestPreviousLog(logs, activeGuide?.beanName || lastBean?.name);
+      const beanHint = activeGuide?.beanName || lastBean?.name;
+      const prev1Cup = findBestPreviousLog(logs, beanHint, '1cup')?.log ?? null;
+      const prev2Cup = findBestPreviousLog(logs, beanHint, '2cup')?.log ?? null;
       const draft = await analyzeBrewVideo({
         apiKey: settings.geminiApiKey,
         model: settings.geminiModel,
@@ -395,7 +403,8 @@ export function RecorderView({
         existingBeans: beans,
         lastBeanName: lastBean?.name ?? null,
         lastGrindSize: settings.lastGrindSize,
-        previousLog: prevMatch?.log ?? null,
+        previousLog1Cup: prev1Cup,
+        previousLog2Cup: prev2Cup,
         onProgress: setProgress,
       });
       await updatePendingVideoError(activePending.id, null);
@@ -408,6 +417,7 @@ export function RecorderView({
       await updatePendingVideoError(activePending.id, msg);
       await onPendingChanged();
     } finally {
+      robotAnalyzingVoice.stop();
       setAnalyzing(false);
       setProgress(null);
     }
@@ -1002,12 +1012,29 @@ export function RecorderView({
             {analyzing && progress && (
               <div className="alert alert-info" style={{ alignItems: 'center' }}>
                 <div className="spinner" style={{ flexShrink: 0 }} />
-                <div>
+                <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 600 }}>{progress.message}</div>
                   <div style={{ fontSize: '0.78rem', opacity: 0.85 }}>
                     通信が失敗しても元の動画は端末に一時保存されたまま残ります
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ flexShrink: 0 }}
+                  onClick={() => {
+                    const nextMuted = !robotMuted;
+                    setRobotMuted(nextMuted);
+                    if (nextMuted) {
+                      robotAnalyzingVoice.stop();
+                    } else {
+                      robotAnalyzingVoice.start();
+                    }
+                  }}
+                  title="解析中ロボット音声のON/OFF"
+                >
+                  {robotMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                </button>
               </div>
             )}
 

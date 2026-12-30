@@ -1,5 +1,5 @@
-import type { BrewLog, BrewPhase } from '../types/brew';
-import { formatTimeSec } from './validation';
+import type { BrewLog, BrewPhase, ServingSize } from '../types/brew';
+import { formatTimeSec, inferServingSize } from './validation';
 
 export interface DiffRow {
   label: string;
@@ -26,20 +26,35 @@ export interface ComparableBrewInput {
   phases: BrewPhase[];
 }
 
-/** 同じ豆の直近ログ（なければ全体の直近ログ）を比較対象として自動選定 */
+export function resolveLogServingSize(log: Pick<BrewLog, 'servingSize' | 'doseG'>): ServingSize {
+  return log.servingSize ?? inferServingSize(log.doseG);
+}
+
+/**
+ * 同じ抽出器具サイズ（1人用 / 2人用）に限定して比較対象となる前回ログを選定する。
+ * 優先順位：同じ豆＆同じサイズ ＞ 同じサイズ（別の豆） ＞ なければ null（異サイズとは混ぜない）
+ */
 export function findBestPreviousLog(
   logs: BrewLog[],
-  currentBeanName: string | null | undefined
+  currentBeanName: string | null | undefined,
+  currentServingSize?: ServingSize
 ): { log: BrewLog; sameBean: boolean } | null {
   if (logs.length === 0) return null;
+
+  const candidates = currentServingSize
+    ? logs.filter((l) => resolveLogServingSize(l) === currentServingSize)
+    : logs;
+
+  if (candidates.length === 0) return null;
+
   const normalized = (currentBeanName ?? '').trim().toLowerCase();
   if (normalized) {
-    const sameBeanLog = logs.find(
+    const sameBeanLog = candidates.find(
       (l) => l.beanName.trim().toLowerCase() === normalized
     );
     if (sameBeanLog) return { log: sameBeanLog, sameBean: true };
   }
-  return { log: logs[0], sameBean: false };
+  return { log: candidates[0], sameBean: false };
 }
 
 function fmtSigned(diff: number, digits: number, unit: string): string {

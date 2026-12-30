@@ -20,8 +20,16 @@ import type {
   BrewRating,
   ServingSize,
 } from '../types/brew';
-import { buildBrewComparison, findBestPreviousLog } from '../services/comparison';
-import { formatTimeSec, inferServingSize } from '../services/validation';
+import {
+  buildBrewComparison,
+  findBestPreviousLog,
+  resolveLogServingSize,
+} from '../services/comparison';
+import {
+  formatServingSize,
+  formatTimeSec,
+  inferServingSize,
+} from '../services/validation';
 import { BrewChart } from './BrewChart';
 import { CompareChart } from './CompareChart';
 
@@ -96,20 +104,33 @@ export function ReviewModal({
       ? Number((numWater / numTime).toFixed(2))
       : draft.avgFlowRateGps;
 
-  // 比較対象の前回ログを自動解決（同じ豆の直近 ＞ 全体の直近、手動切替も可）
+  // 同じ抽出器具サイズ（1人用 / 2人用）の過去ログのみを比較候補にする
+  const sameServingLogs = useMemo(() => {
+    if (!resolvedServingSize) return previousLogs;
+    return previousLogs.filter(
+      (l) => resolveLogServingSize(l) === resolvedServingSize
+    );
+  }, [previousLogs, resolvedServingSize]);
+
+  const servingLabel = formatServingSize(
+    resolvedServingSize,
+    Number.isFinite(numDose) ? numDose : null
+  );
+
+  // 比較対象の前回ログを自動解決（同じ豆＆同じサイズ ＞ 同じサイズ、手動切替も同サイズ内）
   const defaultPrevMatch = useMemo(
-    () => findBestPreviousLog(previousLogs, beanName),
-    [previousLogs, beanName]
+    () => findBestPreviousLog(sameServingLogs, beanName, resolvedServingSize),
+    [sameServingLogs, beanName, resolvedServingSize]
   );
 
   const compareLog: BrewLog | null = useMemo(() => {
-    if (previousLogs.length === 0) return null;
+    if (sameServingLogs.length === 0) return null;
     if (compareLogIdRaw) {
-      const picked = previousLogs.find((l) => l.id === compareLogIdRaw);
+      const picked = sameServingLogs.find((l) => l.id === compareLogIdRaw);
       if (picked) return picked;
     }
-    return defaultPrevMatch?.log ?? previousLogs[0] ?? null;
-  }, [previousLogs, compareLogIdRaw, defaultPrevMatch]);
+    return defaultPrevMatch?.log ?? sameServingLogs[0] ?? null;
+  }, [sameServingLogs, compareLogIdRaw, defaultPrevMatch]);
 
   const isSameBeanCompare =
     compareLog != null &&
@@ -476,8 +497,8 @@ export function ReviewModal({
         </div>
       )}
 
-      {/* ★ 前回との比較パネル（飲み比べ・感想入力の参考） */}
-      {compareLog && comparison && (
+      {/* ★ 前回との比較パネル（飲み比べ・感想入力の参考：1人用と2人用を分離） */}
+      {compareLog && comparison ? (
         <div
           id="previous-comparison-card"
           className="card"
@@ -491,21 +512,22 @@ export function ReviewModal({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <div className="section-heading" style={{ marginBottom: 0 }}>
               <GitCompare size={16} color="var(--accent-copper)" />
-              前回との比較（{isSameBeanCompare ? '同じ豆' : '直近の抽出'}）
+              前回との比較（{servingLabel ? `${servingLabel}・` : ''}
+              {isSameBeanCompare ? '同じ豆' : '直近の抽出'}）
             </div>
             <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
               違いを見ながら感想を記録
             </span>
           </div>
 
-          {/* 比較対象の切替 */}
+          {/* 比較対象の切替（同じサイズのみ） */}
           <select
             className="select"
             value={compareLog.id}
             onChange={(e) => setCompareLogIdRaw(e.target.value)}
             aria-label="比較する過去ログを選択"
           >
-            {previousLogs.slice(0, 15).map((l) => (
+            {sameServingLogs.slice(0, 15).map((l) => (
               <option key={l.id} value={l.id}>
                 {l.isCleanHit ? '⭐ ' : ''}
                 {l.brewedAt.slice(5, 10)} {l.beanName}（{l.waterTempC ?? '?'}℃ /{' '}
@@ -680,7 +702,23 @@ export function ReviewModal({
             </div>
           )}
         </div>
-      )}
+      ) : previousLogs.length > 0 && servingLabel ? (
+        <div
+          className="card"
+          style={{
+            fontSize: '0.82rem',
+            color: 'var(--text-secondary)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          <GitCompare size={15} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+          <span>
+            まだ <strong>{servingLabel}</strong> の過去ログがありません（1人用と2人用は分けて比較します）。次回から {servingLabel} 同士で自動比較されます。
+          </span>
+        </div>
+      ) : null}
 
       {/* 飲んだ後の評価 */}
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
